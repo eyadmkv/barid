@@ -1,0 +1,103 @@
+# Barid transport spike
+
+Status: throwaway proof of the wire, not the product. Two programs: a Rust binary for Windows and a Kotlin app for Android. The only thing they prove is that discovery, a framed transfer and a verified round trip work between the two platforms with code we control. Nothing here is a candidate for the real implementation as-is.
+
+**This build is unauthenticated.** There is no TLS, no pairing, no key exchange and no identity check. Anything on the local network can find the Windows side, connect to it and send it a file. It is a transport proof, not a security proof. The real protocol must not ship without authentication ([ADR-005](docs/architecture/adr/ADR-005-pairing-model.md), [ADR-006](docs/architecture/adr/ADR-006-encryption-and-key-exchange.md)).
+
+## What it does
+
+1. The Windows binary advertises `_caring._tcp` over mDNS and listens on a TCP port it picked itself.
+2. The Android app finds that service with Android's NSD API, resolves it, and reads the transfer port from the service's TXT record.
+3. The app generates a 100 MiB file in its cache directory, hashes it, and sends it over one TCP connection.
+4. The Windows side verifies every chunk, writes the file, hashes what it wrote, and sends a receipt carrying that hash.
+5. The Windows side then sends a 1 MiB file back over the same connection.
+6. The app verifies the returned file against its manifest, and prints one line saying what was found, what was sent, what was received and whether the hashes match.
+
+## Discovery
+
+| Field | Value |
+| --- | --- |
+| Service type | `_caring._tcp.local.` |
+| SRV port | `47823` (the fixed discovery port from [DECISIONS.md](../DECISIONS.md)) |
+| TXT `v` | Protocol major version, `1` |
+| TXT `name` | Device name, ASCII, at most 64 bytes |
+| TXT `dev` | `desktop` for the Windows side |
+| TXT `port` | **The TCP port the transfer listener is actually bound to** |
+| TXT `caps` | `spike` |
+
+The transfer port is deliberately not fixed, so it travels in the TXT record and the SRV port stays on the decided 47823. That is a deviation from [discovery-specification.md](../docs/protocol/discovery-specification.md) §1, which puts the listener port in the SRV record; the spike follows DECISIONS.md instead, and the real protocol has to settle which of the two is authoritative before there are two implementations to disagree.
+
+Android uses `NsdManager` (`_caring._tcp`, `PROTOCOL_DNS_SD`). That is the platform NSD API, which speaks mDNS underneath; the app does not implement mDNS itself and should not.
+
+### The mDNS crate, chosen here
+
+The Windows side uses **[`mdns-sd`](https://crates.io/crates/mdns-sd) 0.23.1** (Apache-2.0 OR MIT, [repository](https://github.com/keepsimple1/mdns-sd), accessed 30 December 2026).
+
+Why: it is pure Rust with no async runtime requirement, so it adds no tokio or executor to the core; it registers a service with TXT properties and can fill in the host's addresses itself (`enable_addr_auto`), which is what a desktop that changes networks needs; it is maintained, with releases through 2026; and its MSRV (1.71) is below what Tauri 2 and the Android build already require. The alternative, the `dnssd` crate, binds Apple's Bonjour DNS-SD library and pulls in a native dependency on Windows, which is the thing we are trying to avoid.
+
+This is the crate ADR-004 and `windows-architecture.md` should name when they say "a Rust mDNS shim chosen in the spike". It is a spike result, not yet an architecture decision.
+
+## Wire format
+
+One TCP connection per transfer. The initiator (Android) opens it and sends first; the responder (Windows) replies on the same socket when the initiator's file is complete. Nothing is interleaved.
+
+### Frame
+
+Every frame is a **60-byte header followed by `chunk_len` bytes of payload**.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 16 | `session_id` |
+| 16 | 4 | `file_index` (u32, big-endian) |
+| 20 | 4 | `chunk_index` (u32, big-endian) |
+| 24 | 4 | `chunk_len` (u32, big-endian) |
+| 28 | 32 | `chunk_sha256` |
+
+The header is exactly 60 bytes: `16 + 4 + 4 + 4 + 32`. The document states that number because the code writes it, and both implementations build the header from these five fields in this order. Any earlier figure in the planning documents (a 40-byte header) describes a protocol that was never built.
+
+- `chunk_sha256` is the SHA-256 of the payload only. The header is not hashed.
+- `chunk_len` is the payload length in bytes. The receiver reads exactly that many bytes next.
+- All integers are unsigned 32-bit, big-endian.
+- Maximum payload is **524288 bytes (512 KiB)**, the chunk size from [DECISIONS.md](../DECISIONS.md). A frame larger than that is a protocol error, not a big chunk.
+
+### Frame kinds
+
+`file_index` selects what the frame is.
+
+| `file_index` | Kind | `chunk_index` | Payload |
+| --- | --- | --- | --- |
+| `0xFFFFFFFF` | Manifest | the file it describes (`0` or `1`) | UTF-8 JSON `{"name":…,"size":…,"sha256":…}` |
+| `0xFFFFFFFE` | Receipt | `0` | UTF-8 JSON `{"ok":true,"size":…,"sha256":…}` |
+| `0` | Data of the initiator's file | `0, 1, 2, …` | file bytes |
+| `1` | Data of the responder's file | `0, 1, 2, …` | file bytes |
+
+Rules:
+
+- A file starts with its manifest frame. `size` is the whole file in bytes and `sha256` is the whole file's SHA-256 in lowercase hex.
+- Data frames follow, `chunk_index` starting at 0 and increasing by one, 512 KiB each except the last, which may be shorter and must not be empty.
+- The receiver knows the file ended because it has written `size` bytes; there is no end-of-file frame. A file of zero bytes is not supported by the spike.
+- The receiver verifies each chunk's hash before writing it and verifies the whole file's hash before reporting success. A mismatch is a hard error that closes the connection.
+- The receipt tells the sender what the receiver actually hashed on disk, so the sender can compare it with what it sent. `ok` is `true` only when the receiver's checks passed.
+- The responder sends its own file (manifest with `file_index` 1, then data frames) after the receipt.
+- The file name in a manifest is untrusted input: the receiver keeps only the last path component and rejects empty names, `.` and `..`.
+
+### Session id
+
+The initiator picks 16 bytes at random. Every frame in both directions carries it, and the responder echoes it rather than choosing its own, so one connection is one session in both directions. The receiver does not currently reject a frame whose session id differs from the manifest's; the real protocol must.
+
+## What the spike deliberately does not have
+
+No TLS, no pairing, no authentication, no encryption, no resume, no multiple files, no folders, no text or link transfer, no progress UI, no retries, no cancellation, no compression, no versioning beyond the `v` TXT record. Every one of those is in the planning documents and none of them is proven by this code.
+
+## Build and run
+
+Both halves build in CI, because neither can be built in the development sandbox:
+
+- Windows binary: `.github/workflows/spike.yml`, `windows-latest` runner, `cargo build --release`, artifact `barid-spike-windows`.
+- Android APK: same workflow, `ubuntu-latest` runner with the preinstalled Android SDK, `gradle assembleDebug`, artifact `barid-spike-android`. Debug-signed by the standard debug keystore, so it installs with no keystore work.
+
+To try it: install the APK, run `barid-spike.exe` from a terminal on the Windows machine, and press the button in the app. Both devices must be on the same network, and the network must pass multicast between them — many guest Wi-Fi networks do not, which is a discovery failure and not a code failure. If Windows asks whether to allow the app through the firewall, allow it on private networks; the listener port is chosen at run time, so a port-scoped rule cannot be relied on ([DECISIONS.md](../DECISIONS.md)).
+
+## Constraint for the real installer
+
+The spike has no installer. When the real one exists it must not fetch WebView2: the NSIS installer produced by Tauri downloads the WebView2 bootstrapper by default when the runtime is missing, and the product requirement allows no internet egress other than the signed update manifest. The installer therefore has to either bundle the WebView2 runtime or require it to be present, and the decision has to be made before the first release. Not solved here.

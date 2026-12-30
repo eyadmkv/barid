@@ -1,0 +1,406 @@
+//! Barid spike, Windows side.
+//!
+//! Advertises `_caring._tcp` over mDNS on the fixed discovery port 47823, with the
+//! transfer listener port carried in a TXT record. It accepts one TCP connection,
+//! receives one file, verifies it, reports the hash back to the sender, then sends
+//! one file back over the same connection.
+//!
+//! The wire format is written down in ../PROTOCOL-SPIKE.md and this file is the
+//! reference implementation of it. This build is unauthenticated: it proves the
+//! transport works, not that it is safe.
+
+use std::collections::HashMap;
+use std::env;
+use std::fs::{self, File};
+use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use mdns_sd::{ServiceDaemon, ServiceInfo};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+/// Fixed frame header: 16 + 4 + 4 + 4 + 32 = 60 bytes.
+const HEADER_LEN: usize = 60;
+/// Payload size of every data frame except the last one of a file.
+const CHUNK_SIZE: usize = 512 * 1024;
+/// The fixed discovery port from DECISIONS.md. The transfer port varies and is
+/// advertised in the TXT record instead.
+const DISCOVERY_PORT: u16 = 47823;
+const SERVICE_TYPE: &str = "_caring._tcp.local.";
+/// `chunk_index` value reserved for the manifest frame of a file.
+const FILE_INDEX_MANIFEST: u32 = u32::MAX;
+/// `chunk_index` value reserved for the receiver's receipt frame.
+const FILE_INDEX_RECEIPT: u32 = u32::MAX - 1;
+/// File index the initiator uses; the responder's own file is index 1.
+const INDEX_INITIATOR_FILE: u32 = 0;
+const INDEX_RESPONDER_FILE: u32 = 1;
+/// Size of the file the Windows side sends back.
+const RETURN_FILE_BYTES: usize = 1024 * 1024;
+
+struct Frame {
+    session: [u8; 16],
+    file_index: u32,
+    chunk_index: u32,
+    payload: Vec<u8>,
+}
+
+fn write_frame(
+    w: &mut impl Write,
+    session: &[u8; 16],
+    file_index: u32,
+    chunk_index: u32,
+    payload: &[u8],
+) -> io::Result<()> {
+    let digest: [u8; 32] = Sha256::digest(payload).into();
+    let mut header = [0u8; HEADER_LEN];
+    header[0..16].copy_from_slice(session);
+    header[16..20].copy_from_slice(&file_index.to_be_bytes());
+    header[20..24].copy_from_slice(&chunk_index.to_be_bytes());
+    header[24..28].copy_from_slice(&(payload.len() as u32).to_be_bytes());
+    header[28..60].copy_from_slice(&digest);
+    w.write_all(&header)?;
+    w.write_all(payload)
+}
+
+fn read_frame(r: &mut impl Read) -> io::Result<Frame> {
+    let mut header = [0u8; HEADER_LEN];
+    r.read_exact(&mut header)?;
+
+    let mut session = [0u8; 16];
+    session.copy_from_slice(&header[0..16]);
+    let file_index = u32::from_be_bytes([header[16], header[17], header[18], header[19]]);
+    let chunk_index = u32::from_be_bytes([header[20], header[21], header[22], header[23]]);
+    let length = u32::from_be_bytes([header[24], header[25], header[26], header[27]]) as usize;
+
+    if length > CHUNK_SIZE {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("frame length {length} is larger than the {CHUNK_SIZE} byte chunk size"),
+        ));
+    }
+
+    let mut payload = vec![0u8; length];
+    r.read_exact(&mut payload)?;
+
+    let digest: [u8; 32] = Sha256::digest(&payload).into();
+    if digest[..] != header[28..60] {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("chunk {chunk_index} of file {file_index}: hash mismatch"),
+        ));
+    }
+
+    Ok(Frame {
+        session,
+        file_index,
+        chunk_index,
+        payload,
+    })
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+fn human_size(bytes: u64) -> String {
+    const MIB: f64 = 1024.0 * 1024.0;
+    format!("{:.1} MiB", bytes as f64 / MIB)
+}
+
+/// A file name sent by a peer is untrusted: keep only the last path component.
+fn safe_file_name(raw: &str) -> String {
+    let base = Path::new(raw)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_string();
+    let cleaned: String = base
+        .chars()
+        .filter(|c| !matches!(c, '/' | '\\' | ':' | '\0'))
+        .collect();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "received.bin".to_string()
+    } else {
+        cleaned
+    }
+}
+
+struct Received {
+    session: [u8; 16],
+    name: String,
+    size: u64,
+    sha256: String,
+    path: PathBuf,
+}
+
+fn receive_file(r: &mut impl Read, out_dir: &Path) -> io::Result<Received> {
+    let manifest = read_frame(r)?;
+    if manifest.file_index != FILE_INDEX_MANIFEST {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "expected a manifest frame, got file index {}",
+                manifest.file_index
+            ),
+        ));
+    }
+
+    let manifest_json: Value = serde_json::from_slice(&manifest.payload).map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("manifest is not valid JSON: {e}"),
+        )
+    })?;
+    let name = safe_file_name(manifest_json["name"].as_str().unwrap_or(""));
+    let size = manifest_json["size"].as_u64().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidData, "manifest has no size")
+    })?;
+    let expected_sha = manifest_json["sha256"]
+        .as_str()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "manifest has no sha256"))?
+        .to_ascii_lowercase();
+
+    fs::create_dir_all(out_dir)?;
+    let path = out_dir.join(&name);
+    let mut file = File::create(&path)?;
+
+    let mut hasher = Sha256::new();
+    let mut written: u64 = 0;
+    let mut expected_chunk: u32 = 0;
+
+    while written < size {
+        let frame = read_frame(r)?;
+        if frame.file_index != INDEX_INITIATOR_FILE {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("unexpected file index {} during transfer", frame.file_index),
+            ));
+        }
+        if frame.chunk_index != expected_chunk {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "out of order chunk: expected {expected_chunk}, got {}",
+                    frame.chunk_index
+                ),
+            ));
+        }
+        if frame.payload.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "empty data frame",
+            ));
+        }
+        hasher.update(&frame.payload);
+        file.write_all(&frame.payload)?;
+        written += frame.payload.len() as u64;
+        expected_chunk += 1;
+    }
+
+    file.flush()?;
+    drop(file);
+
+    if written != size {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("received {written} bytes, manifest said {size}"),
+        ));
+    }
+
+    let actual: [u8; 32] = hasher.finalize().into();
+    let actual_hex = hex(&actual);
+    if actual_hex != expected_sha {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("file hash mismatch: got {actual_hex}, manifest said {expected_sha}"),
+        ));
+    }
+
+    Ok(Received {
+        session: manifest.session,
+        name,
+        size,
+        sha256: actual_hex,
+        path,
+    })
+}
+
+fn send_file(
+    w: &mut impl Write,
+    session: &[u8; 16],
+    file_index: u32,
+    name: &str,
+    data: &[u8],
+) -> io::Result<String> {
+    let digest: [u8; 32] = Sha256::digest(data).into();
+    let sha = hex(&digest);
+    let manifest = json!({
+        "name": name,
+        "size": data.len(),
+        "sha256": sha,
+    });
+    let manifest_bytes = serde_json::to_vec(&manifest).map_err(io::Error::other)?;
+    write_frame(w, session, FILE_INDEX_MANIFEST, file_index, &manifest_bytes)?;
+
+    for (index, chunk) in data.chunks(CHUNK_SIZE).enumerate() {
+        write_frame(w, session, file_index, index as u32, chunk)?;
+    }
+    w.flush()?;
+    Ok(sha)
+}
+
+fn send_receipt(w: &mut impl Write, session: &[u8; 16], size: u64, sha256: &str) -> io::Result<()> {
+    let receipt = json!({ "ok": true, "size": size, "sha256": sha256 });
+    let bytes = serde_json::to_vec(&receipt).map_err(io::Error::other)?;
+    write_frame(w, session, FILE_INDEX_RECEIPT, 0, &bytes)?;
+    w.flush()
+}
+
+/// Deterministic filler for the file that goes back to the phone. The spike only
+/// needs bytes with a stable hash, not cryptographic randomness.
+fn filler(len: usize, seed: u64) -> Vec<u8> {
+    let mut state = seed | 1;
+    let mut out = Vec::with_capacity(len);
+    for _ in 0..len {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        out.push((state & 0xff) as u8);
+    }
+    out
+}
+
+fn new_session_id() -> [u8; 16] {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let mut hasher = Sha256::new();
+    hasher.update(nanos.to_be_bytes());
+    hasher.update(std::process::id().to_be_bytes());
+    let digest: [u8; 32] = hasher.finalize().into();
+    let mut session = [0u8; 16];
+    session.copy_from_slice(&digest[0..16]);
+    session
+}
+
+fn device_name() -> String {
+    let raw = env::var("COMPUTERNAME")
+        .or_else(|_| env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "barid-desktop".to_string());
+    let cleaned: String = raw
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
+        .collect();
+    if cleaned.is_empty() {
+        "barid-desktop".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn handle_connection(stream: TcpStream, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    stream.set_nodelay(true).ok();
+    let peer = stream
+        .peer_addr()
+        .map(|a| a.to_string())
+        .unwrap_or_else(|_| "unknown".to_string());
+    println!("\nconnection from {peer}");
+
+    let mut reader = BufReader::with_capacity(CHUNK_SIZE, stream.try_clone()?);
+    let mut writer = BufWriter::with_capacity(CHUNK_SIZE, stream.try_clone()?);
+
+    let started = SystemTime::now();
+    let received = receive_file(&mut reader, out_dir)?;
+    let elapsed = started.elapsed().map(|d| d.as_secs_f64()).unwrap_or(0.0);
+
+    println!("received  name={} size={} bytes ({}) sha256={}",
+        received.name, received.size, human_size(received.size), received.sha256);
+    println!("          written to {}", received.path.display());
+    if elapsed > 0.0 {
+        println!("          {:.1} MiB/s", received.size as f64 / (1024.0 * 1024.0) / elapsed);
+    }
+
+    // Tell the sender what actually landed on disk, so it can compare.
+    send_receipt(&mut writer, &received.session, received.size, &received.sha256)?;
+
+    // Send one file back over the same connection, so both directions are proven.
+    let return_name = "barid-return.bin";
+    let data = filler(RETURN_FILE_BYTES, 0x5eed_1234_abcd_0001);
+    let return_sha = send_file(
+        &mut writer,
+        &received.session,
+        INDEX_RESPONDER_FILE,
+        return_name,
+        &data,
+    )?;
+    println!(
+        "sent      name={} size={} bytes ({}) sha256={}",
+        return_name,
+        data.len(),
+        human_size(data.len() as u64),
+        return_sha
+    );
+
+    writer.flush()?;
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let listener = TcpListener::bind(("0.0.0.0", 0))?;
+    let transfer_port = listener.local_addr()?.port();
+
+    let out_dir = env::current_dir()?.join("barid-received");
+
+    let mdns = ServiceDaemon::new()?;
+    let host = device_name();
+    let instance = format!("Barid-{host}");
+    let host_name = format!("{host}.local.");
+
+    let mut properties: HashMap<String, String> = HashMap::new();
+    properties.insert("v".to_string(), "1".to_string());
+    properties.insert("name".to_string(), host.chars().take(64).collect());
+    properties.insert("dev".to_string(), "desktop".to_string());
+    properties.insert("port".to_string(), transfer_port.to_string());
+    properties.insert("caps".to_string(), "spike".to_string());
+
+    let service = ServiceInfo::new(
+        SERVICE_TYPE,
+        &instance,
+        &host_name,
+        (),
+        DISCOVERY_PORT,
+        properties,
+    )?
+    .enable_addr_auto();
+    let fullname = service.get_fullname().to_string();
+    mdns.register(service)?;
+
+    println!("Barid spike - Windows side (unauthenticated transport proof)");
+    println!("  advertised  {fullname}");
+    println!("  discovery   port {DISCOVERY_PORT} (mDNS SRV)");
+    println!("  transfer    port {transfer_port} (advertised in TXT \"port\")");
+    println!("  receiving into {}", out_dir.display());
+    println!();
+    println!("Press the button in the Android app. Ctrl+C to quit.");
+
+    for incoming in listener.incoming() {
+        match incoming {
+            Ok(stream) => {
+                if let Err(error) = handle_connection(stream, &out_dir) {
+                    eprintln!("transfer failed: {error}");
+                }
+            }
+            Err(error) => eprintln!("accept failed: {error}"),
+        }
+        println!("\nwaiting for the next transfer (Ctrl+C to quit)");
+    }
+
+    Ok(())
+}

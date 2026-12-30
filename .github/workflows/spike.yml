@@ -1,0 +1,71 @@
+name: spike
+
+on:
+  push:
+    branches: [spike]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: spike-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-binary:
+    name: Windows binary (Rust)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: spike/windows
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Stage artifact
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/barid-spike.exe dist/barid-spike.exe
+          Get-Item dist/barid-spike.exe | Format-List Name, Length
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: barid-spike-windows
+          path: spike/windows/dist/barid-spike.exe
+          if-no-files-found: error
+
+  android-apk:
+    name: Android APK (debug-signed)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: spike/android
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: barid-spike-android
+          path: spike/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

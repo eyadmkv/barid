@@ -1,0 +1,60 @@
+name: core
+
+on:
+  push:
+    branches: [core]
+  pull_request:
+    paths:
+      - 'crates/barid-core/**'
+      - '.github/workflows/core.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: core-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: crates/barid-core
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy (warnings denied)
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test 2>&1 | tee test-output.txt
+          passed=$(grep -cE '^test .+ \.\.\. ok$' test-output.txt || true)
+          failed=$(grep -cE '^test .+ \.\.\. FAILED$' test-output.txt || true)
+          echo "passing tests: $passed, failing tests: $failed"
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::$failed tests failed"
+            exit 1
+          fi
+          # A workflow that goes green without running the tests is worse than no
+          # workflow. The suite has at least this many tests; if the number drops,
+          # either tests were deleted or the run did not execute them.
+          if [ "$passed" -lt 80 ]; then
+            echo "::error::expected at least 80 passing tests, saw $passed"
+            exit 1
+          fi

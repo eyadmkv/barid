@@ -19,7 +19,7 @@ It combines the best of two precedents with its own identity: the privacy, simpl
 | Platform | Status | Stack |
 | --- | --- | --- |
 | Android | First release target | Kotlin + Jetpack Compose, Rust core via UniFFI |
-| Windows | First release target | WinUI 3 + .NET 10, Rust core via UniFFI |
+| Windows | First release target | Tauri 2 (Rust shell + web UI) over the same Rust core |
 | Linux / macOS / iOS | Out of scope (design notes only) | Native UIs over the same core — see [docs/platforms/future-platforms.md](docs/platforms/future-platforms.md) |
 
 Rationale in [docs/architecture/adr/ADR-002-cross-platform-core-strategy.md](docs/architecture/adr/ADR-002-cross-platform-core-strategy.md).

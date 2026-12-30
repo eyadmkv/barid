@@ -1,4 +1,4 @@
-# CTP error codes
+# BTP error codes
 
 Status: normative · Usage: ERR{code,message,context} ([message-formats.md](message-formats.md))
 

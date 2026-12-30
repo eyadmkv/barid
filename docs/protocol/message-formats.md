@@ -14,7 +14,7 @@ Status: normative · Framing: [protocol-specification.md](protocol-specification
 
 | type | Direction | Key fields (beyond type, sessionId) |
 | --- | --- | --- |
-| HELLO / HELLO_ACK | both | protocol:"CTP", version, minVersion, deviceId, deviceName, deviceType, capabilities[], nonce, timestamp |
+| HELLO / HELLO_ACK | both | protocol:"BTP", version, minVersion, deviceId, deviceName, deviceType, capabilities[], nonce, timestamp |
 | PAIR_REQUEST | sender | tok, myFingerprint, deviceName |
 | PAIR_CHALLENGE | listener | tok, myFingerprint, challenge |
 | PAIR_RESPONSE | sender | challenge |

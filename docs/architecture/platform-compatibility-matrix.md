@@ -4,7 +4,7 @@ Status: living document · Legend: ✅ planned v1.0 · 🔶 planned v1.x · 🧩
 
 | Capability | Android | Windows | Linux (future) | macOS (future) | iOS (future) |
 | --- | --- | --- | --- | --- | --- |
-| TLS session + CTP transfer | ✅ | ✅ | ✅ (core) | ✅ (core) | ✅ (core) |
+| TLS session + BTP transfer | ✅ | ✅ | ✅ (core) | ✅ (core) | ✅ (core) |
 | mDNS discovery | ✅ NsdManager ❔ hotspot OEM variance | ✅ Dnssd | 🔶 Avahi adapter | 🔶 NWBrowser | 🔶 NWBrowser + local-network prompt |
 | UDP-probe discovery | ✅ (+MulticastLock) | ✅ | 🔶 | 🔶 | ❔ (broadcast restrictions) |
 | QR pairing | ✅ | ✅ (camera via phone? no — QR scan on phone, QR display on PC) | 🔶 | 🔶 | ✅ |

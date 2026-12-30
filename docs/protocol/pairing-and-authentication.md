@@ -25,7 +25,7 @@ Rules (normative):
 - tok MUST match the QR payload; single-use; expires 5 min after exp.
 - Both sides MUST compare the in-connection fingerprint to the QR fp; mismatch → ERR 2002(possible MITM) and abort. This is the out-of-band check that defeats first-contact MITM.
 - PAIR_CHALLENGE.challenge is echoed verbatim (liveness, binds pairing to this TLS session).
-- Verification words: both UIs derive and display 6 words from the shared fingerprint pair via HKDF(fingerprintA ‖ fingerprintB sorted, "caring-verify-words") — visual confirmation 🔶 (UX convenience over already-pinned fingerprints; not a security requirement).
+- Verification words: both UIs derive and display 6 words from the shared fingerprint pair via HKDF(fingerprintA ‖ fingerprintB sorted, "barid-verify-words") — visual confirmation 🔶 (UX convenience over already-pinned fingerprints; not a security requirement).
 
 ## TOFU (fallback without QR)
 

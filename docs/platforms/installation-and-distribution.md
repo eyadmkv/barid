@@ -7,7 +7,7 @@ Status: planned · Related: [windows.md](windows.md) · [android.md](android.md)
 | Channel | Artifact | Notes |
 | --- | --- | --- |
 | Direct download | NSIS installer .exe (x64) | Per-user install; one optional elevated step adds the Private-profile firewall rule, and declining it falls back to the Windows prompt (DECISIONS.md) |
-| Microsoft Store | MSIX | Not used — distribution is from his own site (DECISIONS.md) |
+| Microsoft Store | MSIX | Not used — the Tauri pipeline produces the NSIS .exe only, and distribution is from his own site (DECISIONS.md, ADR-001) |
 | winget | Manifest PR to winget-pkgs | Points to the release download on his own site |
 | Portable zip | Unpacked build | No firewall rule — first-run card guides manual allow |
 

@@ -6,7 +6,7 @@ Method: MoSCoW, weighted by user value, risk, and protocol dependency order. "Re
 
 | # | Capability | Why first | Notes |
 | --- | --- | --- | --- |
-| 1 | TLS session + CTP handshake (FR-1 path) | Everything depends on it | M1 spike |
+| 1 | TLS session + BTP handshake (FR-1 path) | Everything depends on it | M1 spike |
 | 2 | Single + multi-file send/receive (FR-1,2) | Core loop | M2 |
 | 3 | Approval flow for incoming (FR-18) | Security posture from day one | M2 |
 | 4 | mDNS discovery (FR-14) | Convenience baseline | M2; fallbacks in same milestone |

@@ -7,7 +7,7 @@ Related: [../architecture/system-architecture.md](../architecture/system-archite
 | Level | Target | Tooling (planned) |
 | --- | --- | --- |
 | Unit | Rust core: framing, manifest hash, sanitizer, resume math, trust logic | cargo test; property tests (proptest) for sanitizer/chunk math |
-| Contract | CTP conformance vectors | golden-vector harness ([protocol-compatibility-testing.md](protocol-compatibility-testing.md)) |
+| Contract | BTP conformance vectors | golden-vector harness ([protocol-compatibility-testing.md](protocol-compatibility-testing.md)) |
 | Integration | Core+adapters on-device: discovery, FGS, storage | instrumented Android tests; Windows integration runner |
 | E2E | Two real devices, scripted scenarios | device farm + scripted peer app |
 | Security | fuzz + audit + egress | cargo-fuzz, TLS config scan ([security-testing.md](security-testing.md)) |

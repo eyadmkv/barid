@@ -27,7 +27,7 @@ QUIC's headline wins (0-RTT, no HoL blocking, connection migration) target lossy
 
 ## Decision
 
-TLS 1.3 over TCP (rustls in core; blocking-free tokio streams), framed per message-formats.md. Throughput scaling uses parallel chunk pipelines on one connection + optional second connection (capability-negotiated), not a protocol change. QUIC is deferred: the CTP version byte and capability flags reserve room (transport: quic) so a future ADR can add QUIC without breaking v1 peers.
+TLS 1.3 over TCP (rustls in core; blocking-free tokio streams), framed per message-formats.md. Throughput scaling uses parallel chunk pipelines on one connection + optional second connection (capability-negotiated), not a protocol change. QUIC is deferred: the BTP version byte and capability flags reserve room (transport: quic) so a future ADR can add QUIC without breaking v1 peers.
 
 ## Consequences
 

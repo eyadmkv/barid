@@ -4,7 +4,7 @@ Run per release candidate, per platform. Sources: every quality doc above.
 
 ## Protocol & security
 
-- Conformance vectors CTP/1.x pass on both platforms ([protocol-compatibility-testing.md](protocol-compatibility-testing.md))
+- Conformance vectors BTP/1.x pass on both platforms ([protocol-compatibility-testing.md](protocol-compatibility-testing.md))
 - 24 h fuzz clean on parsers ([security-testing.md](security-testing.md))
 - TLS audit clean; TLS 1.3-only verified
 - Egress audit: zero non-LAN traffic other than the update-manifest fetch (AC-S4)
@@ -29,7 +29,7 @@ Budgets met or regressions triaged ([performance-testing.md](performance-testing
 ## Platform
 
 - Android: device matrix rows pass incl. OEM + hotspot ([../platforms/android.md](../platforms/android.md))
-- Windows: firewall paths, Win10+Win11, store/package smoke ([../platforms/windows.md](../platforms/windows.md))
+- Windows: firewall paths, Win10+Win11, installer and update smoke ([../platforms/windows.md](../platforms/windows.md))
 - Artifacts signed; checksums published; install/uninstall clean
 - Docs updated: compatibility matrix, changelog, protocol tags if changed
   docs/project/

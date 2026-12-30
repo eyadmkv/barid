@@ -17,7 +17,7 @@ Related: [testing-strategy.md](testing-strategy.md)
 
 ## Platform-side units (thin, by design)
 
-Android: ViewModel state reductions, permission flow state machines. Windows: CoreHost event marshaling, settings mapping.
+Android: ViewModel state reductions, permission flow state machines. Windows: core-event forwarding into the web UI, settings mapping.
 
 ## Standards
 

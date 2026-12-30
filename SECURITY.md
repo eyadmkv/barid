@@ -13,7 +13,7 @@ Related: [docs/architecture/security-architecture.md](docs/architecture/security
 
 | In scope | Out of scope |
 | --- | --- |
-| CTP protocol flaws (auth bypass, MITM, replay, downgrade) | Vulnerabilities in third-party OS/network stacks outside our dependency chain |
+| BTP protocol flaws (auth bypass, MITM, replay, downgrade) | Vulnerabilities in third-party OS/network stacks outside our dependency chain |
 | Pairing/trust-store weaknesses | Attacks requiring physical access to an unlocked device |
 | Path traversal, zip-slip, malicious-filename handling | Social engineering of the user into approving a malicious transfer (mitigated by UX, reported anyway) |
 | Dependency vulnerabilities in the Rust core / platform shells | DoS by saturating the local network from outside the LAN |

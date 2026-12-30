@@ -20,5 +20,5 @@
 | multiConn | Negotiated capability allowing a second data-only connection per session |
 | UniFFI | Rust tooling generating Kotlin (and Swift) bindings |
 | Conformance vectors | Version-pinned byte-level tests defining CTP compliance |
-| Egress | Any network traffic leaving the LAN; Caring must produce none (NFR-1) |
+| Egress | Any network traffic leaving the LAN; Barid must produce none (NFR-1) |
 | Word code | Human-readable fingerprint confirmation derived from paired fingerprints |

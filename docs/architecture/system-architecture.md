@@ -7,11 +7,11 @@ Status: Accepted (planning) · Related: ADR-002 · [cross-platform-architecture.
 ```mermaid
 flowchart LR
 user([User])
-subgraph Caring["Caring app (per device)"]
+subgraph Caring["Barid app (per device)"]
     ui[Native UI]
 end
 lan[(Local Wi-Fi / LAN)]
-other([Other Caring devices])
+other([Other Barid devices])
 user -->|share / approve| ui
 ui -->|CTP over TLS 1.3| lan
 lan <--> other
@@ -25,12 +25,12 @@ No cloud, no account services, no update pings: the system boundary is the LAN.
 flowchart TB
 subgraph Android["Android device"]
     composeUI["UI — Kotlin + Jetpack Compose"]
-    aCore["Caring Core (Rust) via UniFFI/JNI"]
+    aCore["Barid Core (Rust) via UniFFI/JNI"]
     aOS["OS: NsdManager · Wi-Fi · MediaStore/SAF · FGS"]
 end
 subgraph Windows["Windows PC"]
     winui["UI — WinUI 3 + .NET 8"]
-    wCore["Caring Core (Rust) via C-FFI"]
+    wCore["Barid Core (Rust) via C-FFI"]
     wOS["OS: Dnssd/Winsock · Firewall rules"]
 end
 composeUI --> aCore --> aOS

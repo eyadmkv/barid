@@ -1,6 +1,6 @@
 # Product Requirements Document (PRD)
 
-Status: Approved for planning · Product: Caring (working title) · Version: 1.0 · Related: VISION.md · [scope-and-non-goals.md](scope-and-non-goals.md)
+Status: Approved for planning · Product: Barid (working title) · Version: 1.0 · Related: VISION.md · [scope-and-non-goals.md](scope-and-non-goals.md)
 
 ## 1. Problem
 

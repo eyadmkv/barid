@@ -21,7 +21,7 @@ Verified facts (sources cited inside the documents):
 - QUIC in .NET requires MsQuic (bundled in .NET 8+ on Windows, libmsquic on Linux); QUIC's headline benefits (0-RTT, no head-of-line blocking, connection migration) matter less on a LAN, and UDP is more often blocked on hotspot/AP-isolated networks than TCP.
 - .NET SslStream on Windows uses Schannel; rustls (Rust) provides TLS 1.3 independently of OS crypto, which matters for consistent TLS 1.3 across platforms.
 
-Key architectural decisions (full rationale in ADRs; statuses shown): Rust core + native UIs (Accepted) · TLS 1.3/TCP transport, QUIC deferred (Accepted) · mDNS primary + UDP-probe + QR direct fallbacks (Accepted) · QR pairing + TOFU (Accepted) · custom binary-framed protocol instead of HTTP (Accepted) · 512 KiB chunks with dual-layer hashing (Accepted) · receiver-authoritative resume (Accepted) · FGS dataSync on Android (Accepted with caveats) · protocol version negotiation (Accepted). Open: product name (working title "Caring"), license, port assignment verification, hotspot orchestration scope.
+Key architectural decisions (full rationale in ADRs; statuses shown): Rust core + native UIs (Accepted) · TLS 1.3/TCP transport, QUIC deferred (Accepted) · mDNS primary + UDP-probe + QR direct fallbacks (Accepted) · QR pairing + TOFU (Accepted) · custom binary-framed protocol instead of HTTP (Accepted) · 512 KiB chunks with dual-layer hashing (Accepted) · receiver-authoritative resume (Accepted) · FGS dataSync on Android (Accepted with caveats) · protocol version negotiation (Accepted). Open: product name (working title "Barid"), license, port assignment verification, hotspot orchestration scope.
 
 ## Phase 3 — Documentation system
 

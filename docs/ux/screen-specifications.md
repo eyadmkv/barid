@@ -20,7 +20,7 @@ Each screen lists purpose, content, actions, and all states (loading/empty/error
 
 ## S4 Receive hub
 
-- Availability toggle with clear copy: "Visible to nearby Caring devices"; default download folder row; pending approval cards.
+- Availability toggle with clear copy: "Visible to nearby Barid devices"; default download folder row; pending approval cards.
 - Approval sheet (S4a): sender name+fingerprint, item count, total size, type chips; actions Accept / Choose files 🔶 / Reject; security note for unverified peers ([user-flows.md](user-flows.md)).
 
 ## S5 Devices

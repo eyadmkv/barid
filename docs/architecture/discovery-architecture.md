@@ -33,4 +33,4 @@ F --> G[UI device cards]
 
 ## Failure honesty
 
-If mDNS and probe both return nothing on a network with other Caring devices (verified byreceiver-side "I am available" state), UI states: "This network blocks device discovery.Use Scan QR / Enter IP." — never silently pretend the network is empty([error-handling-and-recovery.md](error-handling-and-recovery.md)).
+If mDNS and probe both return nothing on a network with other Barid devices (verified byreceiver-side "I am available" state), UI states: "This network blocks device discovery.Use Scan QR / Enter IP." — never silently pretend the network is empty([error-handling-and-recovery.md](error-handling-and-recovery.md)).

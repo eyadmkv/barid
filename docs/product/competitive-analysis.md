@@ -15,7 +15,7 @@ Access date for all sources: January 2026. Claims about third-party products sum
 
 ## Positioning summary
 
-Caring = LocalSend's principles (offline, private, open, cross-platform) × SHAREit'sconvenience (fast pairing, breadth) + our own additions: recovery-first transfers,trust-first pairing, and a core + native-UI architecture that keeps each platform feelingnative while the protocol stays single-sourced.
+Barid = LocalSend's principles (offline, private, open, cross-platform) × SHAREit'sconvenience (fast pairing, breadth) + our own additions: recovery-first transfers,trust-first pairing, and a core + native-UI architecture that keeps each platform feelingnative while the protocol stays single-sourced.
 
 ## Differentiation checks (must remain true)
 

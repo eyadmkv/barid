@@ -1,6 +1,6 @@
 Related: [README.md](README.md) · [SECURITY.md](SECURITY.md) · [docs/project/technical-debt-policy.md](docs/project/technical-debt-policy.md)
 
-Thanks for helping build Caring. The project is currently in the planning/documentationphase — the highest-value contributions right now are reviews of the architecture, protocol,and UX documents, especially attempts to implement a minimal client fromdocs/protocol/protocol-specification.md and report ambiguities.
+Thanks for helping build Barid. The project is currently in the planning/documentationphase — the highest-value contributions right now are reviews of the architecture, protocol,and UX documents, especially attempts to implement a minimal client fromdocs/protocol/protocol-specification.md and report ambiguities.
 
 ## Ground rules
 

@@ -15,7 +15,7 @@ Related: [navigation-structure.md](navigation-structure.md) · [screen-specifica
 ## IA (identical across platforms)
 
 ```text
-Caring
+Barid
 ├── Send            (pick content → pick device → session)
 ├── Receive         (availability toggle, pending approvals, active receives)
 ├── Transfers       (active + recent sessions; tap → detail)

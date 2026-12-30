@@ -8,7 +8,7 @@ Status: Accepted · Related: [../protocol/error-codes.md](../protocol/error-code
 | --- | --- | --- | --- |
 | Connectivity | timeout, reset, unreachable | Auto-resume attempts ×3 (backoff 2/8/30 s) while receiver state exists | "Reconnecting…" → "Resume now" / "Cancel" |
 | Identity/TLS | fingerprint mismatch, TLS failure | Abort, no retry | "Device identity changed — verify or re-pair" ([security-architecture.md](security-architecture.md) T3) |
-| Compatibility | version gap | Abort 5001 with ranges | "Update Caring on the other device" |
+| Compatibility | version gap | Abort 5001 with ranges | "Update Barid on the other device" |
 | Receiver-side | storage full, permission denied, path invalid | Sender keeps session paused | Instruction + "choose another folder" (receiver) → resume |
 | Integrity | chunk hash fail, file hash fail | Chunk: re-request that chunk (≤2) → fail file; file: mark FAILED_HASH | Re-send option; partial kept only if user opts |
 | Policy | rejected, cancelled | Clean stop; partial cleanup per setting | History records outcome |

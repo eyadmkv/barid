@@ -13,7 +13,7 @@ Related: [navigation-structure.md](navigation-structure.md) · [../architecture/
 ## Windows
 
 - Mica backdrop, left rail nav, context menus, drop zones; window remembers size/position.
-- Firewall first-run: a calm one-time card "Allow Caring on private networks" with auto-fix button (runs the registered installer rule check) — never a scary wall of text ([../platforms/windows.md](../platforms/windows.md)).
+- Firewall first-run: a calm one-time card "Allow Barid on private networks" with auto-fix button (runs the registered installer rule check) — never a scary wall of text ([../platforms/windows.md](../platforms/windows.md)).
 - Tray icon 🔶 (M5): quick availability toggle; badge when approval pending.
 - Multiple monitors/DPI: approval sheets centered on the active window; QR screen sized for scanning from a phone at arm's length.
 

@@ -6,7 +6,7 @@ Related: [screen-specifications.md](screen-specifications.md)
 | --- | --- |
 | Approval sheets | Blocking, explicit accept/reject; no outside-tap dismiss; reason optional on reject |
 | Drag & drop (Windows) | Drop zone overlay on Send; folder drops become folder sessions |
-| System share sheet (Android) | Caring appears as share target for files/text; lands pre-filled on Send |
+| System share sheet (Android) | Barid appears as share target for files/text; lands pre-filled on Send |
 | Long-press / right-click menus | Device cards, history rows, file rows |
 | Notifications | One per session (progress, cancellable); completion with "Open"; approval-required notification taps → approval sheet |
 | Undo | Cancel is confirm-dialogged (destructive); deletes of history get undo snackbar 🔶 |

@@ -64,4 +64,4 @@ D --> G[Verify → Done]
 
 ## Flow 6 — Onboarding & permissions
 
-Welcome (what Caring is; offline promise) → 2. Device name → 3. Platform permission coaching (contextual, with "why") → 4. Optional tour of pairing. Permission-denied paths always offer: retry / open settings / continue-degraded (manual IP only).
+Welcome (what Barid is; offline promise) → 2. Device name → 3. Platform permission coaching (contextual, with "why") → 4. Optional tour of pairing. Permission-denied paths always offer: retry / open settings / continue-degraded (manual IP only).

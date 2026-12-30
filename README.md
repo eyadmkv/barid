@@ -1,6 +1,6 @@
-# Caring — offline, cross-platform file sharing
+# Barid — offline, cross-platform file sharing
 
-Status: planning / documentation phase. No code exists yet. Caring (working title;naming decision open — see [docs/project/open-decisions.md](docs/project/open-decisions.md))is a free, offline-first application for transferring files, folders, text, and linksbetween nearby devices over the local network — no accounts, no cloud, no ads, no tracking.
+Status: planning / documentation phase. No code exists yet. Barid (working title;naming decision open — see [docs/project/open-decisions.md](docs/project/open-decisions.md))is a free, offline-first application for transferring files, folders, text, and linksbetween nearby devices over the local network — no accounts, no cloud, no ads, no tracking.
 
 It combines the best of two precedents with its own identity:the privacy, simplicity, offline operation, and cross-platform thinking ofLocalSend, and the convenience, breadth ofshareable content, and easy device pairing of SHAREit — designed as an independentproduct, not a fork or reskin of either.
 

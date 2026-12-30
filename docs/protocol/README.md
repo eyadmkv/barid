@@ -1,6 +1,6 @@
 # Protocol documentation (CTP — Caring Transfer Protocol)
 
-CTP is the platform-independent protocol spoken between Caring devices over TLS 1.3/TCP. It isspecified to be implementable without any of our code.
+CTP is the platform-independent protocol spoken between Barid devices over TLS 1.3/TCP. It isspecified to be implementable without any of our code.
 
 ## Reading order
 

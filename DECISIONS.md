@@ -8,7 +8,7 @@ The planning documents in this repository were written before these decisions an
 
 ## One Rust core behind UniFFI, shared by both platforms
 
-**Decided 30 Dec 2026.** One implementation of the core, in Rust, exposed through UniFFI and used by both Android and Windows. Not two implementations of the same logic in two languages.
+**Decided 30 Dec 2026.** One implementation of the core, in Rust, used by both Android and Windows: Windows links it as a Rust crate and Android reaches it through UniFFI. Not two implementations of the same logic in two languages.
 
 **Why:** the protocol, the cryptography, discovery, chunking, hashing and resume are where the bugs and the security risk live. Two implementations would drift the first time one side got a fix, and a protocol mismatch between our own apps is the kind of failure that is hard to see and expensive to debug. One core keeps the wire behaviour identical on both platforms and leaves one place to fix a defect. The UIs stay native, so each platform still looks and behaves like itself.
 

@@ -26,8 +26,17 @@ class WireInteropTest {
     @Test
     fun theKotlinClientAndTheRustReceiverAgree() {
         val binary = System.getenv("BARID_RECEIVER")
-        assumeTrue("BARID_RECEIVER is not set: no receiver to test against", !binary.isNullOrBlank())
-        val exe = File(binary!!)
+        if (binary.isNullOrBlank()) {
+            // CI sets BARID_REQUIRE_INTEROP so a silent skip cannot pass for a green run.
+            if (System.getenv("BARID_REQUIRE_INTEROP") == "1") {
+                throw IllegalStateException(
+                    "BARID_REQUIRE_INTEROP is set but BARID_RECEIVER is not, so this test would have been skipped",
+                )
+            }
+            assumeTrue("BARID_RECEIVER is not set: no receiver to test against", false)
+            return
+        }
+        val exe = File(binary)
         assertTrue("receiver not found at $binary", exe.isFile)
 
         val work = File(System.getProperty("java.io.tmpdir"), "barid-interop-" + System.nanoTime())

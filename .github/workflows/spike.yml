@@ -104,4 +104,5 @@ jobs:
         working-directory: spike/android
         env:
           BARID_RECEIVER: ${{ github.workspace }}/spike/windows/target/release/barid-spike
+          BARID_REQUIRE_INTEROP: "1"
         run: gradle --no-daemon test

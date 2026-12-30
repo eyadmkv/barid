@@ -26,9 +26,11 @@ The planning documents in this repository were written before these decisions an
 
 ## The product name is Barid
 
-**Decided 30 Dec 2026.** The product is called Barid. "Caring" was the working title and remains the repository name.
+**Decided 30 Dec 2026.** The product is called Barid. "Caring" was the working title and is now retired everywhere.
 
-**Why:** the name was an open decision with the working title standing in for it. It is now settled, so the documentation says Barid where it names the product. The repository name, URLs, file paths, crate and assembly names and protocol strings keep the old name, because renaming those breaks clones, links, on-disk paths and wire identifiers for no gain; a rename of those is a separate job if it is ever wanted.
+**Why:** the name was an open decision with the working title standing in for it. It is now settled, so the documentation says Barid where it names the product.
+
+**Revised 30 Dec 2026.** The first version of this entry kept the old name in the repository name, URLs, file paths, crate and assembly names and protocol strings, on the reasoning that renaming them would break clones, links, on-disk paths and wire identifiers. Nothing has shipped, so nothing depends on those names and there is no compatibility to preserve. The repository is now `eyadmkv/barid`, and the mDNS service, QR scheme, storage paths, tool names and protocol acronym (`BTP`, Barid Transfer Protocol) follow it.
 
 ## Distributed from his own site
 

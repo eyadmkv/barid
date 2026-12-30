@@ -41,7 +41,7 @@ Reading order for new contributors: [../VISION.md](../VISION.md) → [product/pr
 | --- | --- |
 | [README.md](README.md) | Protocol docs index |
 | protocol-overview.md | Big picture, layered view |
-| protocol-specification.md | Normative CTP v1 spec |
+| protocol-specification.md | Normative BTP v1 spec |
 | discovery-specification.md | mDNS/DNS-SD + UDP probe + QR payloads |
 | pairing-and-authentication.md | Pairing handshake, TOFU rules |
 | connection-lifecycle.md | Connection state machine |

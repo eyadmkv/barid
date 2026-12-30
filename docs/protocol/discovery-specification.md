@@ -6,7 +6,7 @@ Status: normative · Related: ADR-004 · discovery-architecture.md
 
 | Field | Value |
 | --- | --- |
-| Service | _caring._tcp.local. |
+| Service | _barid._tcp.local. |
 | Port | The listener port — varies per run and is advertised here (not fixed; DECISIONS.md) |
 | TXT v | Protocol major version (1) |
 | TXT fingerprint | Full 64-hex fingerprint (SHA-256 of cert DER) |
@@ -19,14 +19,14 @@ Rules: re-announce on network change; goodbye packets on graceful exit where the
 
 ## 2. UDP probe (fallback; same semantics)
 
-- Packet to 255.255.255.255 and each interface's subnet broadcast, UDP 47823 (the fixed discovery port), ≤ 300 B:{"proto":"caring-probe","v":1,"fingerprint":"…","name":"…","dev":"desktop","port":<listener port>,"caps":"resume"} (UTF-8, no padding).
+- Packet to 255.255.255.255 and each interface's subnet broadcast, UDP 47823 (the fixed discovery port), ≤ 300 B:{"proto":"barid-probe","v":1,"fingerprint":"…","name":"…","dev":"desktop","port":<listener port>,"caps":"resume"} (UTF-8, no padding).
 - Announce every 1 s while send-screen active; listener replies unicast to source port with the same object. Deduped by fingerprint (discovery-architecture.md).
 - MUST be disableable in settings (privacy on hostile LANs: silent mode = mDNS only? No — mDNS announces too; "invisible mode" 🔶 v1.x disables both announce paths, receive-by-IP still works).
 
 ## 3. QR payload (pairing + direct connect)
 
 ```text
-caring://pair?v=1&fp=<64hex>&name=<urlencoded>&ip=<addr>&port=<listener port>&tok=<8hex one-time>&exp=<unix>
+barid://pair?v=1&fp=<64hex>&name=<urlencoded>&ip=<addr>&port=<listener port>&tok=<8hex one-time>&exp=<unix>
 ```
 
 - fp is the identity fingerprint (pins TLS). tok is a one-time pairing token, valid 5 min, single use — bound into the PAIR handshake ([pairing-and-authentication.md](pairing-and-authentication.md)).

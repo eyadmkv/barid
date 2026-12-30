@@ -21,7 +21,7 @@ Barid (Tauri 2: plain .exe installed per-user by an NSIS installer)
 | Single instance | `tauri-plugin-single-instance`, registered before the other plugins; a second launch focuses the running window instead of starting a second copy |
 | Webview | WebView2, present on Windows 10 (April 2018 onward) and Windows 11; the UI loads only bundled assets, no remote content, and the CSP is locked to them |
 | Firewall | Install performs one optional elevated step that adds an inbound allow rule for the app, Private profile only; if elevation is declined the install still completes and the first transfer falls back to the normal Windows prompt; first-run page verifies the rule and guides the Public-profile choice ([../platforms/permissions-and-os-restrictions.md](../platforms/permissions-and-os-restrictions.md)) |
-| Storage | %APPDATA%\Caring for state DB; receives default to Downloads\Caring, per-transfer picker available |
+| Storage | %APPDATA%\Barid for state DB; receives default to Downloads\Barid, per-transfer picker available |
 | Background | Desktop apps may run freely; still a visible UI/notification while a session runs; tray icon with quick receive toggle (Should-have, M5) |
 | Packaging | One output: a plain .exe with an NSIS installer, installed per-user, downloaded from his own site; updates through tauri-plugin-updater ([../updater/README.md](../updater/README.md)) |
 

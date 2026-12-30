@@ -9,7 +9,7 @@ Two first-release platforms (Android, Windows) shipped together, because each va
 | Phase | Name | Goal | Key exit criteria | Depends on |
 | --- | --- | --- | --- | --- |
 | 0 | Planning (current) | Complete documentation system | All docs below exist, consistent, ADRs recorded | — |
-| 1 | Protocol spike (M1) | One file, Android → Windows, manual IP, no pairing | CTP v1 handshake + transfer verified between two real devices; conformance-test scaffold passes | ADR-003, ADR-007, ADR-008 |
+| 1 | Protocol spike (M1) | One file, Android → Windows, manual IP, no pairing | BTP v1 handshake + transfer verified between two real devices; conformance-test scaffold passes | ADR-003, ADR-007, ADR-008 |
 | 2 | MVP (M2–M4) | Daily-usable transfers | mDNS discovery; QR pairing; multi-file + folder send; receive approval; progress/pause/cancel; both directions; history | Phase 1; ADR-004, ADR-005, ADR-009, ADR-010 |
 | 3 | Hardening (M5–M6) | Trustworthy under bad conditions | Interrupted-transfer recovery tested under packet loss/sleep; security checklist green; text/link sharing; transfer queue | Phase 2 |
 | 4 | Polish (M7) | First public release | Accessibility pass, light/dark themes, onboarding, error UX, i18n-ready strings, release checklist | Phase 3 |

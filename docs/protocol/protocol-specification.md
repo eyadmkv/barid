@@ -1,15 +1,15 @@
-# CTP v1 — Protocol specification (normative)
+# BTP v1 — Protocol specification (normative)
 
-Status: normative · Version: CTP/1.0 draft · Conformance: [../quality/protocol-compatibility-testing.md](../quality/protocol-compatibility-testing.md)
+Status: normative · Version: BTP/1.0 draft · Conformance: [../quality/protocol-compatibility-testing.md](../quality/protocol-compatibility-testing.md)
 
 The key words MUST, MUST NOT, SHOULD, MAY are per RFC 2119.
 
 ## 1. Transport
 
-- 1.1. CTP runs over TLS 1.3 (RFC 8446) over TCP. Plaintext MUST NOT be supported.
+- 1.1. BTP runs over TLS 1.3 (RFC 8446) over TCP. Plaintext MUST NOT be supported.
 - 1.2. Each peer presents a self-signed X.509 certificate containing an Ed25519 public key. Fingerprint := lowercase hex of SHA-256 over the certificate DER.
 - 1.3. The listener port is not fixed: it varies per run and is advertised through discovery (whose own port is fixed at UDP 47823) and through the QR or manual connection code. One TLS session per connection; connections are not reused across sessions.
-- 1.4. The TLS handshake MUST complete before any CTP frame. Implementations MUST abort if the negotiated TLS version < 1.3.
+- 1.4. The TLS handshake MUST complete before any BTP frame. Implementations MUST abort if the negotiated TLS version < 1.3.
 
 ## 2. Identity & authentication
 
@@ -28,7 +28,7 @@ The key words MUST, MUST NOT, SHOULD, MAY are per RFC 2119.
 ## 4. Handshake
 
 ```json
-{"type":"HELLO","protocol":"CTP","version":1,"minVersion":1, "deviceId":"0f1e…","deviceName":"Pixel 8","deviceType":"phone", "capabilities":["folders","resume","multiConn"],"sessionId":"<16B hex random>", "nonce":"<16B hex random>","timestamp":1737000000}
+{"type":"HELLO","protocol":"BTP","version":1,"minVersion":1, "deviceId":"0f1e…","deviceName":"Pixel 8","deviceType":"phone", "capabilities":["folders","resume","multiConn"],"sessionId":"<16B hex random>", "nonce":"<16B hex random>","timestamp":1737000000}
 ```
 
 - 4.1. HELLO_ACK mirrors with responder values + chosen version.

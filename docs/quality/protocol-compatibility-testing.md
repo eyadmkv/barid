@@ -8,7 +8,7 @@ Version-pinned sets (vectors/ctp-1.0/): byte-exact frame captures + expected out
 
 ## Harness (planned)
 
-- caring-conformance: drives a CTP implementation over real sockets; asserts byte streams and state outcomes; runs against: our Rust core, our Android shell, our Windows shell, and any third-party implementation.
+- barid-conformance: drives a BTP implementation over real sockets; asserts byte streams and state outcomes; runs against: our Rust core, our Android shell, our Windows shell, and any third-party implementation.
 - Interop rule: any two independent implementations passing vectors MUST interoperate — this is the spec's proof of independence (PRD success metric).
 
 ## Cadence

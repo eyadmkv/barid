@@ -4,8 +4,8 @@ Status: normative companion to [protocol-specification.md](protocol-specificatio
 
 ## Identity
 
-- Name: CTP (Caring Transfer Protocol) · Version 1.x · Name rationale: CTP keeps the repository codename; the product name is settled as Barid ([../../DECISIONS.md](../../DECISIONS.md)).
-- mDNS service: _caring._tcp.local. · the listener port for control+data varies and is advertised · UDP 47823 (fixed; probe fallback).
+- Name: BTP (Barid Transfer Protocol) · Version 1.x · Name rationale: BTP follows the product name, Barid ([../../DECISIONS.md](../../DECISIONS.md)).
+- mDNS service: _barid._tcp.local. · the listener port for control+data varies and is advertised · UDP 47823 (fixed; probe fallback).
 - The discovery port is fixed at 47823; the listener port is configurable and advertised (DECISIONS.md).
 
 ## Stack

@@ -7,13 +7,13 @@ Status: Accepted (planning) · Related: ADR-002 · [cross-platform-architecture.
 ```mermaid
 flowchart LR
 user([User])
-subgraph Caring["Barid app (per device)"]
+subgraph Barid["Barid app (per device)"]
     ui[Native UI]
 end
 lan[(Local Wi-Fi / LAN)]
 other([Other Barid devices])
 user -->|share / approve| ui
-ui -->|CTP over TLS 1.3| lan
+ui -->|BTP over TLS 1.3| lan
 lan <--> other
 ```
 
@@ -35,7 +35,7 @@ subgraph Windows["Windows PC"]
 end
 composeUI --> aCore --> aOS
 tauri --> wCore --> wOS
-aOS <-->|CTP / TLS 1.3 (listener port)| wOS
+aOS <-->|BTP / TLS 1.3 (listener port)| wOS
 ```
 
 ## Layers & ownership

@@ -4,7 +4,7 @@ Status: normative · Related: ADR-011
 
 ## Version model
 
-- CTP/<major>.<minor>. Frame carries version (full) + minVersion (floor) in HELLO.
+- BTP/<major>.<minor>. Frame carries version (full) + minVersion (floor) in HELLO.
 - v1.0 is the current draft; both first-party apps ship N and N−1 minor support during transitions.
 
 ## Compatibility classes
@@ -27,5 +27,5 @@ Status: normative · Related: ADR-011
 
 ## Spec governance
 
-- docs/protocol/ is the single normative source; every change = PR + ADR (if decision-level) + updated conformance vectors, tagged CTP/1.x ([../quality/protocol-compatibility-testing.md](../quality/protocol-compatibility-testing.md)).
+- docs/protocol/ is the single normative source; every change = PR + ADR (if decision-level) + updated conformance vectors, tagged BTP/1.x ([../quality/protocol-compatibility-testing.md](../quality/protocol-compatibility-testing.md)).
 - Golden vectors are version-pinned; a vector set defines exactly one minor version.

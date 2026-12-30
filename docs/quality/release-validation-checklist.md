@@ -4,7 +4,7 @@ Run per release candidate, per platform. Sources: every quality doc above.
 
 ## Protocol & security
 
-- Conformance vectors CTP/1.x pass on both platforms ([protocol-compatibility-testing.md](protocol-compatibility-testing.md))
+- Conformance vectors BTP/1.x pass on both platforms ([protocol-compatibility-testing.md](protocol-compatibility-testing.md))
 - 24 h fuzz clean on parsers ([security-testing.md](security-testing.md))
 - TLS audit clean; TLS 1.3-only verified
 - Egress audit: zero non-LAN traffic other than the update-manifest fetch (AC-S4)

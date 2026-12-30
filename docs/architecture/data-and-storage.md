@@ -24,7 +24,7 @@ Status: Accepted · Related: ADR-009 · NFR-13
 | Platform | Default receive location | Picker |
 | --- | --- | --- |
 | Android | App-scoped Downloads via MediaStore (public Downloads collection) | SAF tree picker for custom root |
-| Windows | %USERPROFILE%\Downloads\Caring | Native folder picker |
+| Windows | %USERPROFILE%\Downloads\Barid | Native folder picker |
 
 ## Privacy invariants
 

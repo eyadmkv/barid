@@ -2,7 +2,7 @@
 
 Status: throwaway proof of the wire, not the product. Two programs: a Rust binary for Windows and a Kotlin app for Android. The only thing they prove is that discovery, a framed transfer and a verified round trip work between the two platforms with code we control. Nothing here is a candidate for the real implementation as-is.
 
-**This build is unauthenticated.** There is no TLS, no pairing, no key exchange and no identity check. Anything on the local network can find the Windows side, connect to it and send it a file. It is a transport proof, not a security proof. The real protocol must not ship without authentication ([ADR-005](docs/architecture/adr/ADR-005-pairing-model.md), [ADR-006](docs/architecture/adr/ADR-006-encryption-and-key-exchange.md)).
+**This build is unauthenticated.** There is no TLS, no pairing, no key exchange and no identity check. Anything on the local network can find the Windows side, connect to it and send it a file. It is a transport proof, not a security proof. The real protocol must not ship without authentication ([ADR-005](../docs/architecture/adr/ADR-005-pairing-model.md), [ADR-006](../docs/architecture/adr/ADR-006-encryption-and-key-exchange.md)).
 
 ## What it does
 

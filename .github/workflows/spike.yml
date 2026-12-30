@@ -44,7 +44,7 @@ jobs:
           if-no-files-found: error
 
   android-apk:
-    name: Android APK (debug-signed)
+    name: Android APK (release-signed)
     runs-on: ubuntu-latest
     defaults:
       run:

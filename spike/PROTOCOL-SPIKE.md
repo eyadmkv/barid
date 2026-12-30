@@ -6,7 +6,7 @@ Status: throwaway proof of the wire, not the product. Two programs: a Rust binar
 
 ## What it does
 
-1. The Windows binary advertises `_caring._tcp` over mDNS and listens on a TCP port it picked itself.
+1. The Windows binary advertises `_barid._tcp` over mDNS and listens on a TCP port it picked itself.
 2. The Android app finds that service with Android's NSD API, resolves it, and reads the transfer port from the service's TXT record.
 3. The app generates a 100 MiB file in its cache directory, hashes it, and sends it over one TCP connection.
 4. The Windows side verifies every chunk, writes the file, hashes what it wrote, and sends a receipt carrying that hash.
@@ -17,7 +17,7 @@ Status: throwaway proof of the wire, not the product. Two programs: a Rust binar
 
 | Field | Value |
 | --- | --- |
-| Service type | `_caring._tcp.local.` |
+| Service type | `_barid._tcp.local.` |
 | SRV port | `47823` (the fixed discovery port from [DECISIONS.md](../DECISIONS.md)) |
 | TXT `v` | Protocol major version, `1` |
 | TXT `name` | Device name, ASCII, at most 64 bytes |
@@ -27,7 +27,7 @@ Status: throwaway proof of the wire, not the product. Two programs: a Rust binar
 
 The transfer port is deliberately not fixed, so it travels in the TXT record and the SRV port stays on the decided 47823. That is a deviation from [discovery-specification.md](../docs/protocol/discovery-specification.md) §1, which puts the listener port in the SRV record; the spike follows DECISIONS.md instead, and the real protocol has to settle which of the two is authoritative before there are two implementations to disagree.
 
-Android uses `NsdManager` (`_caring._tcp`, `PROTOCOL_DNS_SD`). That is the platform NSD API, which speaks mDNS underneath; the app does not implement mDNS itself and should not.
+Android uses `NsdManager` (`_barid._tcp`, `PROTOCOL_DNS_SD`). That is the platform NSD API, which speaks mDNS underneath; the app does not implement mDNS itself and should not.
 
 ### The mDNS crate, chosen here
 

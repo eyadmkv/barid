@@ -1,6 +1,6 @@
 //! Barid spike, Windows side.
 //!
-//! Advertises `_caring._tcp` over mDNS on the fixed discovery port 47823, with the
+//! Advertises `_barid._tcp` over mDNS on the fixed discovery port 47823, with the
 //! transfer listener port carried in a TXT record. It accepts one TCP connection,
 //! receives one file, verifies it, reports the hash back to the sender, then sends
 //! one file back over the same connection.
@@ -28,7 +28,7 @@ const CHUNK_SIZE: usize = 512 * 1024;
 /// The fixed discovery port from DECISIONS.md. The transfer port varies and is
 /// advertised in the TXT record instead.
 const DISCOVERY_PORT: u16 = 47823;
-const SERVICE_TYPE: &str = "_caring._tcp.local.";
+const SERVICE_TYPE: &str = "_barid._tcp.local.";
 /// `chunk_index` value reserved for the manifest frame of a file.
 const FILE_INDEX_MANIFEST: u32 = u32::MAX;
 /// `chunk_index` value reserved for the receiver's receipt frame.

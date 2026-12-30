@@ -34,7 +34,7 @@ import java.util.concurrent.Executors
  * Barid spike, Android side.
  *
  * Discovery uses Android's NsdManager (the platform NSD API, which speaks mDNS
- * underneath) for the _caring._tcp service type. This app does not implement mDNS
+ * underneath) for the _barid._tcp service type. This app does not implement mDNS
  * itself. One button sends a 100 MiB file the app generates, receives a file back
  * over the same connection, and compares both SHA-256 values.
  */
@@ -49,7 +49,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val TAG = "BaridSpike"
-        const val SERVICE_TYPE = "_caring._tcp"
+        const val SERVICE_TYPE = "_barid._tcp"
         const val HEADER_LEN = 60
         const val CHUNK_SIZE = 512 * 1024
         const val SEND_BYTES = 100L * 1024 * 1024

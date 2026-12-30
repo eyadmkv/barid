@@ -221,6 +221,12 @@ class MainActivity : Activity() {
                 socket.tcpNoDelay = true
                 socket.keepAlive = true
                 Log.i(TAG, "connected to $host:$port from ${socket.localAddress}")
+                // What the OS actually granted, which is not always what was asked for.
+                Log.i(
+                    TAG,
+                    "socket buffers: send=${socket.sendBufferSize} receive=${socket.receiveBufferSize} " +
+                        "nodelay=${socket.tcpNoDelay}",
+                )
 
                 val out = BufferedOutputStream(socket.getOutputStream(), Wire.CHUNK_SIZE)
                 val input = BufferedInputStream(socket.getInputStream(), Wire.CHUNK_SIZE)

@@ -4,7 +4,7 @@ Related: [../protocol/protocol-specification.md](../protocol/protocol-specificat
 
 ## Golden vectors
 
-Version-pinned sets (vectors/ctp-1.0/): byte-exact frame captures + expected outcomes for: handshake happy/negotiation-fail; offer/ack variants; chunk stream incl. retransmit; resume query/info/continue; cancel mid-stream; every error code; sanitizer attack corpus (traversal filenames, unicode, oversize); version-mismatch payloads.
+Version-pinned sets (vectors/btp-1.0/): byte-exact frame captures + expected outcomes for: handshake happy/negotiation-fail; offer/ack variants; chunk stream incl. retransmit; resume query/info/continue; cancel mid-stream; every error code; sanitizer attack corpus (traversal filenames, unicode, oversize); version-mismatch payloads.
 
 ## Harness (planned)
 

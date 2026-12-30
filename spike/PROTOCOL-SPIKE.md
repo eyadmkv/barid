@@ -101,6 +101,16 @@ The first run on real hardware found the device and opened the TCP connection, t
 
 What changed as a result: every phase of the transfer now prints, on both sides, with bytes, percentage and rate, and a failure names the phase it happened in ("failed while sending the 87th chunk"), so the next run on hardware says where it stops rather than only that it stopped. The transfer is also single-flight, so a duplicate NSD resolution cannot start a second transfer over the same file.
 
+The second run got to 20% and then the socket died when the phone's screen went off. Android freezes a background app, and a frozen app's socket dies with it. The transfer now runs under a foreground service with an ongoing notification carrying the same percentage as the screen, holds a partial wake lock for its duration, and holds a Wi-Fi lock; the service starts when the button is pressed and stops when the transfer ends. The activity also no longer shuts its worker down when it is destroyed, so a rotation or a screen-off does not end the transfer. This is what [android-architecture.md](../docs/architecture/android-architecture.md) asks for anyway.
+
+## Throughput, measured
+
+- 100 MiB from the Kotlin wire code to the Rust receiver over loopback, including generating the file: **0.54 s wall, about 184 MiB/s end to end**.
+- Hashing and framing all 200 chunks: **0.06 s for the whole 100 MiB**, about 1.7 GB/s on a JVM.
+- The Rust receiver on loopback: about 450 MiB/s.
+
+Per-chunk hashing, framing and socket buffers therefore account for well under a tenth of a percent of a transfer that took minutes on the phone. The 0.5 to 0.9 MiB/s seen on hardware was the Wi-Fi link or the phone's power state, not the protocol. Three things were still worth changing and are in: the frame is written without copying the 512 KiB payload into a second buffer, the SHA-256 digest is reused instead of created per chunk, and the socket asks for 1 MiB send and receive buffers instead of the platform default.
+
 ## What the spike deliberately does not have
 
 No TLS, no pairing, no authentication, no encryption, no resume, no multiple files, no folders, no text or link transfer, no progress UI, no retries, no cancellation, no compression, no versioning beyond the `v` TXT record. Every one of those is in the planning documents and none of them is proven by this code.

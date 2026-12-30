@@ -31,7 +31,9 @@ object Wire {
         val payload: ByteArray,
     )
 
-    fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+    private val digest = ThreadLocal.withInitial { MessageDigest.getInstance("SHA-256") }
+
+    fun sha256(bytes: ByteArray): ByteArray = digest.get()!!.digest(bytes)
 
     fun hex(bytes: ByteArray): String {
         val out = StringBuilder(bytes.size * 2)
@@ -41,7 +43,8 @@ object Wire {
 
     private val HEX = "0123456789abcdef".toCharArray()
 
-    fun encodeFrame(session: ByteArray, fileIndex: Int, chunkIndex: Int, payload: ByteArray): ByteArray {
+    /** The 60-byte header on its own. */
+    fun header(session: ByteArray, fileIndex: Int, chunkIndex: Int, payload: ByteArray): ByteArray {
         require(session.size == 16) { "session id must be 16 bytes" }
         require(payload.size <= CHUNK_SIZE) { "payload of ${payload.size} bytes exceeds the chunk size" }
         val header = ByteBuffer.allocate(HEADER_LEN).order(ByteOrder.BIG_ENDIAN)
@@ -50,14 +53,21 @@ object Wire {
         header.putInt(chunkIndex)
         header.putInt(payload.size)
         header.put(sha256(payload))
+        return header.array()
+    }
+
+    fun encodeFrame(session: ByteArray, fileIndex: Int, chunkIndex: Int, payload: ByteArray): ByteArray {
+        val header = header(session, fileIndex, chunkIndex, payload)
         val frame = ByteArray(HEADER_LEN + payload.size)
-        System.arraycopy(header.array(), 0, frame, 0, HEADER_LEN)
+        System.arraycopy(header, 0, frame, 0, HEADER_LEN)
         System.arraycopy(payload, 0, frame, HEADER_LEN, payload.size)
         return frame
     }
 
+    /** Writes header and payload without copying the payload into a second buffer. */
     fun writeFrame(out: OutputStream, session: ByteArray, fileIndex: Int, chunkIndex: Int, payload: ByteArray) {
-        out.write(encodeFrame(session, fileIndex, chunkIndex, payload))
+        out.write(header(session, fileIndex, chunkIndex, payload))
+        out.write(payload)
     }
 
     fun decodeFrame(bytes: ByteArray): Frame {

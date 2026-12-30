@@ -86,7 +86,8 @@ class MainActivity : Activity() {
             }
         }
         discoveryListener = null
-        worker.shutdownNow()
+        // The worker is deliberately not shut down: if the activity is destroyed
+        // mid-transfer the transfer carries on under the foreground service.
         super.onDestroy()
     }
 
@@ -95,6 +96,8 @@ class MainActivity : Activity() {
         // once, and two transfers would fight over the same socket and the same file.
         if (!busy.compareAndSet(false, true)) return
         button.isEnabled = false
+        // A foreground service keeps the process alive when the screen goes off.
+        TransferService.start(this)
         setStatus(getString(R.string.searching))
         discover()
     }
@@ -208,6 +211,10 @@ class MainActivity : Activity() {
 
             phase = "connecting to $host:$port"
             Socket().use { socket ->
+                // Bigger buffers than the platform default, which is small enough to
+                // cap throughput on a LAN link with any latency at all.
+                socket.sendBufferSize = 1024 * 1024
+                socket.receiveBufferSize = 1024 * 1024
                 socket.connect(InetSocketAddress(host, port), 10_000)
                 socket.soTimeout = 300_000
                 socket.tcpNoDelay = true
@@ -376,6 +383,7 @@ class MainActivity : Activity() {
 
     private fun setStatus(text: String) {
         ui.post { status.text = text }
+        TransferService.updateText(text)
     }
 
     private fun finishWith(text: String) {
@@ -385,6 +393,7 @@ class MainActivity : Activity() {
 
     private fun finishOk() {
         busy.set(false)
+        TransferService.stop(this)
         ui.post { button.isEnabled = true }
     }
 }

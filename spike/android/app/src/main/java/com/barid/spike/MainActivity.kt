@@ -198,6 +198,7 @@ class MainActivity : Activity() {
 
     private fun runTransfer(host: String, port: Int) {
         var phase = "starting"
+        var receivedTarget: File? = null
         try {
             phase = "generating the 100 MiB file"
             val source = File(cacheDir, "barid-send.bin")
@@ -251,6 +252,7 @@ class MainActivity : Activity() {
                 val size = manifestJson.getLong("size")
                 val expectedSha = manifestJson.getString("sha256")
                 val target = File(cacheDir, "received-" + File(name).name)
+                receivedTarget = target
                 Log.i(TAG, "incoming $name $size bytes sha256=$expectedSha")
 
                 phase = "receiving the file back"
@@ -292,6 +294,8 @@ class MainActivity : Activity() {
                 finishOk()
             }
         } catch (t: Throwable) {
+            // A half-received file must not be left behind looking like a real one.
+            receivedTarget?.delete()
             Log.e(TAG, "transfer failed while $phase", t)
             finishWith("FOUND $host:$port - failed while $phase: ${t.javaClass.simpleName}: ${t.message}")
         }

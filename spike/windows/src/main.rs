@@ -179,6 +179,8 @@ fn receive_file(r: &mut impl Read, out_dir: &Path) -> io::Result<Received> {
     let mut written: u64 = 0;
     let mut expected_chunk: u32 = 0;
 
+    // A failed transfer must not leave a half-written file behind pretending to be one.
+    let outcome: io::Result<()> = (|| {
     while written < size {
         let frame = read_frame(r)?;
         if frame.file_index != INDEX_INITIATOR_FILE {
@@ -225,6 +227,14 @@ fn receive_file(r: &mut impl Read, out_dir: &Path) -> io::Result<Received> {
                 next_report += step;
             }
         }
+    }
+    Ok(())
+    })();
+
+    if let Err(error) = outcome {
+        drop(file);
+        let _ = fs::remove_file(&path);
+        return Err(error);
     }
 
     file.flush()?;
@@ -515,6 +525,54 @@ mod tests {
         assert_eq!(frame.file_index, 0);
         assert_eq!(frame.chunk_index, 3);
         assert_eq!(frame.payload, b"hello");
+    }
+
+    struct FailingReader {
+        data: Vec<u8>,
+        position: usize,
+    }
+
+    impl Read for FailingReader {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.position >= self.data.len() {
+                return Err(io::Error::new(io::ErrorKind::ConnectionReset, "the peer went away"));
+            }
+            let take = std::cmp::min(buf.len(), self.data.len() - self.position);
+            buf[..take].copy_from_slice(&self.data[self.position..self.position + take]);
+            self.position += take;
+            Ok(take)
+        }
+    }
+
+    #[test]
+    fn a_failed_transfer_leaves_no_file_behind() {
+        let dir = std::env::temp_dir().join(format!("barid-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+
+        let payload = b"half a file".to_vec();
+        let sha = hex(&Sha256::digest(&payload));
+        let manifest = serde_json::to_vec(&json!({
+            "name": "partial.bin",
+            "size": 1_000_000u64,
+            "sha256": sha,
+        }))
+        .unwrap();
+
+        let mut bytes = Vec::new();
+        write_frame(&mut bytes, &[0u8; 16], FILE_INDEX_MANIFEST, 0, &manifest).unwrap();
+        write_frame(&mut bytes, &[0u8; 16], INDEX_INITIATOR_FILE, 0, &payload).unwrap();
+
+        let mut reader = FailingReader {
+            data: bytes,
+            position: 0,
+        };
+        let result = receive_file(&mut reader, &dir);
+        assert!(result.is_err(), "a truncated transfer must not succeed");
+        assert!(
+            !dir.join("partial.bin").exists(),
+            "a failed transfer must not leave a partial file behind"
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

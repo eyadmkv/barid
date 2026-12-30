@@ -9,7 +9,7 @@
 | 1.3 | Framing codec + HELLO/OFFER/DATA minimal set | core |
 | 1.4 | Single-file session state machine + SHA-256 verify | core |
 | 1.5 | UniFFI Kotlin bindings + JNI load | android |
-| 1.6 | UniFFI C# bindings + .NET CoreHost event pump | windows |
+| 1.6 | Tauri shell: core linked as a crate, events pumped into the web UI | windows |
 | 1.7 | Android: debug screen "send one file by IP" | android |
 | 1.8 | Windows: debug page "receive by manual start/listen" | windows |
 | 1.9 | Conformance harness + first 20 vectors | quality |

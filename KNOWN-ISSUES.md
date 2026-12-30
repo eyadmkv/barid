@@ -2,7 +2,7 @@
 
 This file was added by us after the fact. It is not part of the GLM-5.3 Flash answer; everything else in this repository is that answer, reformatted from a rendered capture. The four defects below came from a separate review, and each one has to be fixed before any of this is treated as a specification.
 
-Status, 30 December 2026: items 1, 3 and 4 are now fixed in the documents (68-byte chunk header, Apache-2.0, .NET 10). Item 2, the Android 16/17 gap, is still open.
+Status, 30 December 2026: items 1, 3 and 4 are now fixed in the documents (68-byte chunk header, Apache-2.0, .NET 10, and then the Windows stack itself moved to Tauri, see item 4). Item 2, the Android 16/17 gap, is still open.
 
 ## 1. The chunk header's stated size does not match its own field list
 
@@ -19,3 +19,5 @@ Status, 30 December 2026: items 1, 3 and 4 are now fixed in the documents (68-by
 ## 4. .NET 8 is treated as the settled Windows stack
 
 `README.md`, `docs/architecture/adr/ADR-001-windows-technology.md`, `docs/architecture/windows-architecture.md`, `docs/architecture/system-architecture.md` and `docs/architecture/adr/README.md` all record WinUI 3 on .NET 8 as the accepted choice. .NET 8 leaves support on 10 November 2026, and .NET 10 is the current LTS. The Windows decision needs re-basing on a supported runtime, and ADR-001's status revisited, before code is written against it.
+
+Fixed differently on 30 December 2026: the .NET question disappeared with the stack. ADR-001 now decides Tauri 2 over the Rust core, so no .NET runtime is pinned at all, and the documents no longer name WinUI 3 or .NET as the Windows stack.

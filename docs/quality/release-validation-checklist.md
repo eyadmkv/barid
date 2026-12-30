@@ -29,7 +29,7 @@ Budgets met or regressions triaged ([performance-testing.md](performance-testing
 ## Platform
 
 - Android: device matrix rows pass incl. OEM + hotspot ([../platforms/android.md](../platforms/android.md))
-- Windows: firewall paths, Win10+Win11, store/package smoke ([../platforms/windows.md](../platforms/windows.md))
+- Windows: firewall paths, Win10+Win11, installer and update smoke ([../platforms/windows.md](../platforms/windows.md))
 - Artifacts signed; checksums published; install/uninstall clean
 - Docs updated: compatibility matrix, changelog, protocol tags if changed
   docs/project/

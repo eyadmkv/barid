@@ -4,7 +4,7 @@ Every significant decision is recorded here. Statuses: Accepted (binding for pla
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| ADR-001 | Windows stack: WinUI 3 + .NET 10 | Accepted (validation spike before M1 exit) |
+| ADR-001 | Windows stack: Tauri 2 shell over the Rust core (supersedes WinUI 3 + .NET, January 2026) | Accepted (validation spike before M1 exit) |
 | ADR-002 | Shared Rust core + native UIs (UniFFI) | Accepted |
 | ADR-003 | Transport: TLS 1.3 over TCP; QUIC deferred | Accepted |
 | ADR-004 | Discovery: mDNS/DNS-SD primary + UDP probe + QR direct fallbacks | Accepted |

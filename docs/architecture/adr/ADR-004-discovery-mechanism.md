@@ -19,7 +19,7 @@ Devices must find each other with zero configuration on: normal Wi-Fi LANs, phon
 
 Layered discovery, tried in order — each layer independently switchable:
 
-- mDNS/DNS-SD, service _caring._tcp.local., TXT: v, fingerprint, name, dev, port (discovery-specification.md). Android: NsdManager; Windows: Dnssd API (Zeroconf NuGet as fallback shim).
+- mDNS/DNS-SD, service _caring._tcp.local., TXT: v, fingerprint, name, dev, port (discovery-specification.md). Android: NsdManager; Windows: Dnssd API from the Rust backend (fallback mDNS shim chosen in the spike, ADR-001).
 - UDP broadcast probe (port 47823/UDP, the fixed discovery port; same payload schema as mDNS TXT) for networks where mDNS is filtered — opt-in toggle, default on.
 - QR direct-connect + manual IP entry — never fails; QR payload also bootstraps pairing (ADR-005).
 

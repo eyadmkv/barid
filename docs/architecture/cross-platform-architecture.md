@@ -7,7 +7,7 @@ Status: Accepted · Related: ADR-002 · [../platforms/future-platforms.md](../pl
 Three artifacts guarantee platform independence:
 
 - CTP specification (language-neutral) — [../protocol/protocol-specification.md](../protocol/protocol-specification.md).
-- Rust core — reference implementation of everything below the UI, exposed to both platforms through UniFFI-generated bindings (Kotlin on Android, C# on Windows).
+- Rust core — reference implementation of everything below the UI: UniFFI-generated Kotlin bindings on Android, and linked directly as a Rust crate by the Windows Tauri shell (ADR-001).
 - Conformance vectors — byte-level tests any implementation must pass ([../quality/protocol-compatibility-testing.md](../quality/protocol-compatibility-testing.md)).
 
 ## The UniFFI contract (stability target)

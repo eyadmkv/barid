@@ -29,12 +29,12 @@ subgraph Android["Android device"]
     aOS["OS: NsdManager · Wi-Fi · MediaStore/SAF · FGS"]
 end
 subgraph Windows["Windows PC"]
-    winui["UI — WinUI 3 + .NET 10"]
+    tauri["UI — Tauri 2: Rust shell + WebView2 web UI"]
     wCore["Barid Core (Rust) via UniFFI"]
     wOS["OS: Dnssd/Winsock · Firewall rules"]
 end
 composeUI --> aCore --> aOS
-winui --> wCore --> wOS
+tauri --> wCore --> wOS
 aOS <-->|CTP / TLS 1.3 (listener port)| wOS
 ```
 
@@ -42,7 +42,7 @@ aOS <-->|CTP / TLS 1.3 (listener port)| wOS
 
 | Layer | Owner | Contents | Must not |
 | --- | --- | --- | --- |
-| UI shell | Per-platform (Compose / WinUI 3) | Screens, flows, native theming, system pickers/permissions | Implement wire protocol, own trust decisions |
+| UI shell | Per-platform (Compose / Tauri 2) | Screens, flows, native theming, system pickers/permissions | Implement wire protocol, own trust decisions |
 | Core API | Rust | Async engine API: discovery, sessions, transfers, trust, history | Block UI threads; assume OS specifics |
 | Engine | Rust | Transfer engine: queues, workers, resume state, hashing ([transfer-engine.md](transfer-engine.md)) | Touch UI state |
 | Transport | Rust | TLS 1.3 (rustls) over TCP; framing; mDNS client implementation via platform adapters ([networking-architecture.md](networking-architecture.md)) | Hardcode platform quirks |

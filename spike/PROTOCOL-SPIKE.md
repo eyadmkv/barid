@@ -118,6 +118,8 @@ To find out where the time actually goes, both sides now time the parts they can
 
 If the phone is blocked in writes for almost the whole transfer, the socket or the link is the limit and the protocol is not. If the receiver is spending its time on disk, the laptop is. Neither number can be argued with, which is the point: guessing at Nagle, buffer sizes or per-chunk cost produced nothing useful.
 
+Both ends now also ask for a large window instead of trusting a default: 4 MiB of receive buffer on the listener, set before the handshake so window scaling is negotiated for it, and 4 MiB of send buffer on the phone. At a 279 ms round trip, which is what a bad 2.4 GHz link produces, throughput is window divided by round trip: a default-sized window caps the transfer at well under 1 MiB/s, 1 MiB gives about 3.6 MiB/s, and a 130 Mbps link needs about 4.5 MB in flight to be bandwidth-bound at all. Windows auto-tuning only grows a window on a connection clean enough to grow into, which a link with 887 ms spikes never is, so the buffer is set explicitly. What the kernel actually granted is printed by both sides, because both platforms clamp and double these requests.
+
 Per-chunk hashing, framing and socket buffers therefore account for well under a tenth of a percent of a transfer that took minutes on the phone. The 0.5 to 0.9 MiB/s seen on hardware was the Wi-Fi link or the phone's power state, not the protocol. Three things were still worth changing and are in: the frame is written without copying the 512 KiB payload into a second buffer, the SHA-256 digest is reused instead of created per chunk, and the socket asks for 1 MiB send and receive buffers instead of the platform default.
 
 ## What the spike deliberately does not have

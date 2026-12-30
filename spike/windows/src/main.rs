@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use mdns_sd::{ServiceDaemon, ServiceInfo};
+use socket2::{Domain, Protocol, Socket, Type};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -38,6 +39,11 @@ const INDEX_INITIATOR_FILE: u32 = 0;
 const INDEX_RESPONDER_FILE: u32 = 1;
 /// Size of the file the Windows side sends back.
 const RETURN_FILE_BYTES: usize = 1024 * 1024;
+/// The receive window we ask the kernel for, on the listener so that accepted
+/// sockets inherit it. At a 279 ms round trip a default-sized window caps a
+/// transfer at well under 1 MiB/s, and Windows auto-tuning only grows a window
+/// on a connection clean enough to grow into, which a bad link never is.
+const RECEIVE_BUFFER: usize = 4 * 1024 * 1024;
 
 struct Frame {
     session: [u8; 16],
@@ -336,12 +342,21 @@ fn device_name() -> String {
 }
 
 fn handle_connection(stream: TcpStream, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    stream.set_nodelay(true).ok();
+    stream.set_nodelay(true)?;
+    // Belt and braces: an accepted socket on some platforms keeps the buffer the
+    // listener was given, but asking again costs nothing and the read-back below
+    // reports what we actually got.
+    let accepted = socket2::SockRef::from(&stream);
+    let _ = accepted.set_recv_buffer_size(RECEIVE_BUFFER);
     let peer = stream
         .peer_addr()
         .map(|a| a.to_string())
         .unwrap_or_else(|_| "unknown".to_string());
     println!("\nconnection from {peer}");
+    println!(
+        "          receive buffer {} bytes, nodelay on",
+        accepted.recv_buffer_size().unwrap_or(0)
+    );
 
     let mut reader = BufReader::with_capacity(CHUNK_SIZE, stream.try_clone()?);
     let mut writer = BufWriter::with_capacity(CHUNK_SIZE, stream.try_clone()?);
@@ -414,8 +429,19 @@ fn advertise(transfer_port: u16) -> Result<ServiceDaemon, Box<dyn std::error::Er
     Ok(daemon)
 }
 
+/// Binds the transfer listener with a receive buffer set before the handshake, so
+/// window scaling is negotiated for the window we actually want.
+fn bind_listener() -> io::Result<TcpListener> {
+    let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
+    socket.set_reuse_address(true)?;
+    socket.set_recv_buffer_size(RECEIVE_BUFFER)?;
+    socket.bind(&"0.0.0.0:0".parse::<std::net::SocketAddr>().unwrap().into())?;
+    socket.listen(128)?;
+    Ok(socket.into())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let listener = TcpListener::bind(("0.0.0.0", 0))?;
+    let listener = bind_listener()?;
     let transfer_port = listener.local_addr()?.port();
 
     let out_dir = env::current_dir()?.join("barid-received");

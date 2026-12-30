@@ -9,6 +9,7 @@ dependencies = [
  "mdns-sd",
  "serde_json",
  "sha2",
+ "socket2",
 ]
 
 [[package]]

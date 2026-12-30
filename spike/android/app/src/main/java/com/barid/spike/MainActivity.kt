@@ -212,10 +212,11 @@ class MainActivity : Activity() {
 
             phase = "connecting to $host:$port"
             Socket().use { socket ->
-                // Bigger buffers than the platform default, which is small enough to
-                // cap throughput on a LAN link with any latency at all.
-                socket.sendBufferSize = 1024 * 1024
-                socket.receiveBufferSize = 1024 * 1024
+                // A 130 Mbps link at a 279 ms round trip needs about 4.5 MB in flight
+                // to be bandwidth-bound rather than window-bound, so ask for that order
+                // of magnitude. What the kernel grants is logged after connect.
+                socket.sendBufferSize = 4 * 1024 * 1024
+                socket.receiveBufferSize = 4 * 1024 * 1024
                 socket.connect(InetSocketAddress(host, port), 10_000)
                 socket.soTimeout = 300_000
                 socket.tcpNoDelay = true

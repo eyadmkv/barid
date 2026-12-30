@@ -60,6 +60,8 @@ The header is exactly 60 bytes: `16 + 4 + 4 + 4 + 32`. The document states that 
 - All integers are unsigned 32-bit, big-endian.
 - Maximum payload is **524288 bytes (512 KiB)**, the chunk size from [DECISIONS.md](../DECISIONS.md). A frame larger than that is a protocol error, not a big chunk.
 
+`spike/windows` carries three unit tests that run in CI before the build: the header is 60 bytes and round-trips through the encoder and decoder, a chunk with one flipped bit is rejected, and a hostile file name cannot escape the receive directory.
+
 ### Frame kinds
 
 `file_index` selects what the frame is.
@@ -93,7 +95,7 @@ No TLS, no pairing, no authentication, no encryption, no resume, no multiple fil
 
 Both halves build in CI, because neither can be built in the development sandbox:
 
-- Windows binary: `.github/workflows/spike.yml`, `windows-latest` runner, `cargo build --release`, artifact `barid-spike-windows`.
+- Windows binary: `.github/workflows/spike.yml`, `windows-latest` runner, `cargo test --release` then `cargo build --release`, artifact `barid-spike-windows`.
 - Android APK: same workflow, `ubuntu-latest` runner with the preinstalled Android SDK, `gradle assembleDebug`, artifact `barid-spike-android`. Debug-signed by the standard debug keystore, so it installs with no keystore work.
 
 To try it: install the APK, run `barid-spike.exe` from a terminal on the Windows machine, and press the button in the app. Both devices must be on the same network, and the network must pass multicast between them — many guest Wi-Fi networks do not, which is a discovery failure and not a code failure. If Windows asks whether to allow the app through the firewall, allow it on private networks; the listener port is chosen at run time, so a port-scoped rule cannot be relied on ([DECISIONS.md](../DECISIONS.md)).

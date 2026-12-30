@@ -15,7 +15,7 @@ use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 use mdns_sd::{ServiceDaemon, ServiceInfo};
 use serde_json::{json, Value};
@@ -115,14 +115,13 @@ fn human_size(bytes: u64) -> String {
 
 /// A file name sent by a peer is untrusted: keep only the last path component.
 fn safe_file_name(raw: &str) -> String {
-    let base = Path::new(raw)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("")
-        .to_string();
+    // Treat both separators as separators whatever platform this is running on,
+    // so the same name is accepted or rejected everywhere.
+    let normalized = raw.replace('\\', "/");
+    let base = normalized.rsplit('/').next().unwrap_or("");
     let cleaned: String = base
         .chars()
-        .filter(|c| !matches!(c, '/' | '\\' | ':' | '\0'))
+        .filter(|c| !matches!(c, '/' | '\\' | ':' | '\0') && !c.is_control())
         .collect();
     if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
         "received.bin".to_string()
@@ -276,20 +275,6 @@ fn filler(len: usize, seed: u64) -> Vec<u8> {
     out
 }
 
-fn new_session_id() -> [u8; 16] {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let mut hasher = Sha256::new();
-    hasher.update(nanos.to_be_bytes());
-    hasher.update(std::process::id().to_be_bytes());
-    let digest: [u8; 32] = hasher.finalize().into();
-    let mut session = [0u8; 16];
-    session.copy_from_slice(&digest[0..16]);
-    session
-}
-
 fn device_name() -> String {
     let raw = env::var("COMPUTERNAME")
         .or_else(|_| env::var("HOSTNAME"))
@@ -403,4 +388,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn header_is_sixty_bytes_and_round_trips() {
+        let mut out = Vec::new();
+        write_frame(&mut out, &[7u8; 16], 0, 3, b"hello").unwrap();
+        assert_eq!(HEADER_LEN, 60);
+        assert_eq!(out.len(), HEADER_LEN + 5);
+
+        let mut cursor = &out[..];
+        let frame = read_frame(&mut cursor).unwrap();
+        assert_eq!(frame.session, [7u8; 16]);
+        assert_eq!(frame.file_index, 0);
+        assert_eq!(frame.chunk_index, 3);
+        assert_eq!(frame.payload, b"hello");
+    }
+
+    #[test]
+    fn a_corrupted_chunk_is_rejected() {
+        let mut out = Vec::new();
+        write_frame(&mut out, &[1u8; 16], 0, 0, b"payload").unwrap();
+        out[HEADER_LEN] ^= 0xff;
+        let mut cursor = &out[..];
+        assert!(read_frame(&mut cursor).is_err());
+    }
+
+    #[test]
+    fn a_peer_cannot_name_a_file_outside_the_receive_directory() {
+        assert_eq!(safe_file_name("../../etc/passwd"), "passwd");
+        assert_eq!(safe_file_name("C:\\Windows\\system32\\evil.dll"), "evil.dll");
+        assert_eq!(safe_file_name(".."), "received.bin");
+        assert_eq!(safe_file_name(""), "received.bin");
+    }
 }

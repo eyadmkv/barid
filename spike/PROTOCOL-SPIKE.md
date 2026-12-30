@@ -109,6 +109,15 @@ The second run got to 20% and then the socket died when the phone's screen went 
 - Hashing and framing all 200 chunks: **0.06 s for the whole 100 MiB**, about 1.7 GB/s on a JVM.
 - The Rust receiver on loopback: about 450 MiB/s.
 
+On the phone and laptop over Wi-Fi the same transfer ran at about 0.8 MiB/s: 100 MiB in roughly two minutes, with the first tenth of the file taking about 25 seconds. That is three orders of magnitude away from what the code costs, so the code is not the ceiling.
+
+To find out where the time actually goes, both sides now time the parts they cannot control from here:
+
+- the receiver prints how many seconds it spent waiting on the network versus writing to disk;
+- the phone prints, in its one line and in logcat, how long the send spent blocked inside socket writes.
+
+If the phone is blocked in writes for almost the whole transfer, the socket or the link is the limit and the protocol is not. If the receiver is spending its time on disk, the laptop is. Neither number can be argued with, which is the point: guessing at Nagle, buffer sizes or per-chunk cost produced nothing useful.
+
 Per-chunk hashing, framing and socket buffers therefore account for well under a tenth of a percent of a transfer that took minutes on the phone. The 0.5 to 0.9 MiB/s seen on hardware was the Wi-Fi link or the phone's power state, not the protocol. Three things were still worth changing and are in: the frame is written without copying the 512 KiB payload into a second buffer, the SHA-256 digest is reused instead of created per chunk, and the socket asks for 1 MiB send and receive buffers instead of the platform default.
 
 ## What the spike deliberately does not have

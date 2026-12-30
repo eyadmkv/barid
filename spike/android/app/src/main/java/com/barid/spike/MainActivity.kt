@@ -227,7 +227,7 @@ class MainActivity : Activity() {
                 val session = ByteArray(16).also { SecureRandom().nextBytes(it) }
 
                 phase = "sending the manifest"
-                sendFile(out, session, Wire.INDEX_INITIATOR_FILE, source.name, source, sourceSha) { done, total, started ->
+                val sendTiming = sendFile(out, session, Wire.INDEX_INITIATOR_FILE, source.name, source, sourceSha) { done, total, started ->
                     progress(host, port, "sending", done, total, started)
                 }
 
@@ -288,6 +288,14 @@ class MainActivity : Activity() {
                     append(" - RECEIVED ${mib(size)} ")
                     append(if (receivedOk) "hash ok" else "hash MISMATCH")
                     append(if (sentOk && receivedOk) " - HASHES MATCH" else " - HASHES DO NOT MATCH")
+                    append(
+                        String.format(
+                            Locale.US,
+                            " - send blocked %.1fs of %.1fs",
+                            sendTiming.first / 1e9,
+                            sendTiming.second / 1e9,
+                        )
+                    )
                 }
                 Log.i(TAG, line)
                 setStatus(line)
@@ -301,6 +309,7 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Returns (nanoseconds blocked inside socket writes, nanoseconds the whole send took). */
     private fun sendFile(
         out: OutputStream,
         session: ByteArray,
@@ -309,7 +318,9 @@ class MainActivity : Activity() {
         source: File,
         sha: String,
         onProgress: (Long, Long, Long) -> Unit,
-    ) {
+    ): Pair<Long, Long> {
+        val sendStarted = System.nanoTime()
+        var blockedNanos = 0L
         val manifest = JSONObject()
             .put("name", name)
             .put("size", source.length())
@@ -334,7 +345,9 @@ class MainActivity : Activity() {
                 }
                 if (offset <= 0) break
                 val chunk = if (offset == buffer.size) buffer else buffer.copyOf(offset)
+                val writeStarted = System.nanoTime()
                 Wire.writeFrame(out, session, fileIndex, index, chunk)
+                blockedNanos += System.nanoTime() - writeStarted
                 sent += offset
                 index++
                 if (sent == total || sent % (total / 10) < Wire.CHUNK_SIZE) {
@@ -342,7 +355,13 @@ class MainActivity : Activity() {
                 }
             }
         }
+        val flushStarted = System.nanoTime()
         out.flush()
+        blockedNanos += System.nanoTime() - flushStarted
+        Log.i(TAG, String.format(Locale.US,
+            "send: %.1fs wall, %.1fs blocked in socket writes",
+            (System.nanoTime() - sendStarted) / 1e9, blockedNanos / 1e9))
+        return blockedNanos to (System.nanoTime() - sendStarted)
     }
 
     /** Writes SEND_BYTES of generated data and returns (sha256 hex, byte count). */

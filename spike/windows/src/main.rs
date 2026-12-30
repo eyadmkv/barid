@@ -15,7 +15,7 @@ use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use mdns_sd::{ServiceDaemon, ServiceInfo};
 use serde_json::{json, Value};
@@ -136,6 +136,8 @@ struct Received {
     size: u64,
     sha256: String,
     path: PathBuf,
+    network_time: Duration,
+    disk_time: Duration,
 }
 
 fn receive_file(r: &mut impl Read, out_dir: &Path) -> io::Result<Received> {
@@ -174,6 +176,8 @@ fn receive_file(r: &mut impl Read, out_dir: &Path) -> io::Result<Received> {
     let started = SystemTime::now();
     let step = (size / 10).max(1);
     let mut next_report = step;
+    let mut network_time = Duration::ZERO;
+    let mut disk_time = Duration::ZERO;
 
     let mut hasher = Sha256::new();
     let mut written: u64 = 0;
@@ -182,7 +186,9 @@ fn receive_file(r: &mut impl Read, out_dir: &Path) -> io::Result<Received> {
     // A failed transfer must not leave a half-written file behind pretending to be one.
     let outcome: io::Result<()> = (|| {
     while written < size {
+        let network_started = Instant::now();
         let frame = read_frame(r)?;
+        network_time += network_started.elapsed();
         if frame.file_index != INDEX_INITIATOR_FILE {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -205,7 +211,9 @@ fn receive_file(r: &mut impl Read, out_dir: &Path) -> io::Result<Received> {
             ));
         }
         hasher.update(&frame.payload);
+        let disk_started = Instant::now();
         file.write_all(&frame.payload)?;
+        disk_time += disk_started.elapsed();
         written += frame.payload.len() as u64;
         expected_chunk += 1;
 
@@ -262,6 +270,8 @@ fn receive_file(r: &mut impl Read, out_dir: &Path) -> io::Result<Received> {
         size,
         sha256: actual_hex,
         path,
+        network_time,
+        disk_time,
     })
 }
 
@@ -343,6 +353,11 @@ fn handle_connection(stream: TcpStream, out_dir: &Path) -> Result<(), Box<dyn st
     println!("received  name={} size={} bytes ({}) sha256={}",
         received.name, received.size, human_size(received.size), received.sha256);
     println!("          written to {}", received.path.display());
+    println!(
+        "          {:.1}s waiting on the network, {:.1}s writing to disk",
+        received.network_time.as_secs_f64(),
+        received.disk_time.as_secs_f64()
+    );
     if elapsed > 0.0 {
         println!("          {:.1} MiB/s", received.size as f64 / (1024.0 * 1024.0) / elapsed);
     }

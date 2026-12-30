@@ -66,14 +66,38 @@ jobs:
       - name: JVM wire tests
         run: gradle --no-daemon test
 
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+      - name: Decode the release keystore
+        env:
+          BARID_KEYSTORE_BASE64: ${{ secrets.BARID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$BARID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/barid-release.jks"
+          chmod 600 "$RUNNER_TEMP/barid-release.jks"
+
+      - name: Build signed release APK
+        env:
+          BARID_KEYSTORE_PATH: ${{ runner.temp }}/barid-release.jks
+          BARID_KEYSTORE_PASSWORD: ${{ secrets.BARID_KEYSTORE_PASSWORD }}
+          BARID_KEY_ALIAS: ${{ secrets.BARID_KEY_ALIAS }}
+        run: gradle --no-daemon assembleRelease
+
+      - name: Check the signing certificate
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | tee "$RUNNER_TEMP/certs.txt"
+          grep -qi "4422a75aad40d0cd7b253c48d4566ab5b8743c3e23171ab6a7612f045f200c6e" "$RUNNER_TEMP/certs.txt"
+
+      - name: Stage artifact
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/barid-spike.apk
+          ls -l dist/barid-spike.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: barid-spike-android
-          path: spike/android/app/build/outputs/apk/debug/app-debug.apk
+          path: spike/android/dist/barid-spike.apk
           if-no-files-found: error
 
   cross-check:

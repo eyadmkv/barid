@@ -11,13 +11,34 @@ android {
         applicationId = "com.barid.spike"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1-spike"
+        versionCode = 2
+        versionName = "0.2-spike"
+    }
+
+    signingConfigs {
+        create("release") {
+            // The one long-lived Barid key. CI materialises it from repository secrets;
+            // it is never committed, because this repository is public.
+            val storePath = System.getenv("BARID_KEYSTORE_PATH")
+            if (storePath != null) {
+                storeFile = file(storePath)
+                storePassword = System.getenv("BARID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("BARID_KEY_ALIAS") ?: "barid"
+                keyPassword = System.getenv("BARID_KEYSTORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         debug {
             isMinifyEnabled = false
+        }
+        release {
+            isMinifyEnabled = false
+            // Same key every build, so a new APK installs over the previous one.
+            if (System.getenv("BARID_KEYSTORE_PATH") != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

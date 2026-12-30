@@ -120,10 +120,21 @@ No TLS, no pairing, no authentication, no encryption, no resume, no multiple fil
 Both halves build in CI, because neither can be built in the development sandbox:
 
 - Windows binary: `.github/workflows/spike.yml`, `windows-latest` runner, `cargo test --release` then `cargo build --release`, artifact `barid-spike-windows`.
-- Android APK: same workflow, `ubuntu-latest` runner with the preinstalled Android SDK, `gradle test` then `gradle assembleDebug`, artifact `barid-spike-android`. Debug-signed with the standard debug keystore, so it installs with no keystore work.
+- Android APK: same workflow, `ubuntu-latest` runner with the preinstalled Android SDK, `gradle test` then `gradle assembleRelease`, artifact `barid-spike-android`. Signed with the one long-lived Barid release key (see below), so a new build installs over the previous one.
 - Cross-implementation check: `ubuntu-latest`, the Rust binary built and then driven by the Kotlin wire code over loopback.
 
 To try it: install the APK, run `barid-spike.exe` from a terminal on the Windows machine, and press the button in the app. Both sides print progress while it runs: the console shows the manifest as soon as it arrives and then bytes, percentage and rate every tenth of the file, and the phone shows the same in its one line. Both devices must be on the same network, and the network must pass multicast between them — many guest Wi-Fi networks do not, which is a discovery failure and not a code failure. If Windows asks whether to allow the app through the firewall, allow it on private networks; the listener port is chosen at run time, so a port-scoped rule cannot be relied on ([DECISIONS.md](../DECISIONS.md)).
+
+## The Android signing identity
+
+The APK is signed with a single release key, not the debug key, because the debug key is generated fresh on every runner and every build would then need an uninstall before it would install.
+
+- Alias `barid`, RSA 4096, PKCS#12, valid until 17 May 2054.
+- Certificate SHA-256: `44:22:A7:5A:AD:40:D0:CD:7B:25:3C:48:D4:56:6A:B8:74:3C:3E:23:17:1A:B6:A7:61:2F:04:5F:20:0C:6E`
+- The keystore and its password are repository secrets (`BARID_KEYSTORE_BASE64`, `BARID_KEYSTORE_PASSWORD`, `BARID_KEY_ALIAS`), decoded into the runner's temp directory and deleted with it. They are not in the repository, which is public.
+- The workflow checks the built APK's signing certificate against that fingerprint, so a build signed with anything else fails the job instead of being handed over.
+
+Losing the keystore means no further update of an installed copy is possible, ever: Android only replaces an app with one signed by the same key. It is backed up in the vault, and the password with it. Treat both as permanent.
 
 ## Constraint for the real installer
 

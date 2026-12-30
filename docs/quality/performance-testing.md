@@ -16,4 +16,4 @@ Related: NFR-5..8 · budgets are targets, measured from M3 onward
 
 ## Method
 
-iperf3 baseline per environment → engine runs → deltas; chunk pipeline depth (1/2/4/8) swept;SHA acceleration verified per platform before claiming hash-cost neutrality (ADR-008).Regression gate: M3+ releases must not regress throughput > 10% vs previous release.
+iperf3 baseline per environment → engine runs → deltas; chunk pipeline depth (1/2/4/8) swept; SHA acceleration verified per platform before claiming hash-cost neutrality (ADR-008). Regression gate: M3+ releases must not regress throughput > 10% vs previous release.

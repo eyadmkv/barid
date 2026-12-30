@@ -4,7 +4,7 @@ Status: Accepted · Date: January 2026
 
 ## Context
 
-LocalSend proved HTTP/REST+multipart works well and is curl-debuggable. We must choose betweenreusing an HTTP shape and defining our own wire format. Constraint: an independent developermust be able to implement a compatible client from our spec alone — either style can satisfythat if specified rigorously; the difference is operational.
+LocalSend proved HTTP/REST+multipart works well and is curl-debuggable. We must choose between reusing an HTTP shape and defining our own wire format. Constraint: an independent developer must be able to implement a compatible client from our spec alone — either style can satisfy that if specified rigorously; the difference is operational.
 
 ## Options
 
@@ -16,7 +16,7 @@ LocalSend proved HTTP/REST+multipart works well and is curl-debuggable. We must 
 
 ## Decision
 
-CTP v1: every frame = 1B type · 3B reserved · 4B length · payload; type JSON-control orBINARY-data. Control payloads are UTF-8 JSON with a type discriminator(message-formats.md). The protocol is specifiednormatively with byte-level examples and golden test vectors(example-sequences.md,protocol-compatibility-testing.md).
+CTP v1: every frame = 1B type · 3B reserved · 4B length · payload; type JSON-control or BINARY-data. Control payloads are UTF-8 JSON with a type discriminator (message-formats.md). The protocol is specified normatively with byte-level examples and golden test vectors (example-sequences.md, protocol-compatibility-testing.md).
 
 ## Consequences
 
@@ -24,4 +24,4 @@ CTP v1: every frame = 1B type · 3B reserved · 4B length · payload; type JSON-
 - ✅ Smallest plausible attack surface: one state machine, one parser, fuzzer-friendly.
 - ✅ No HTTP dependency in the core (smaller binary, less policy variance).
 - ⚠️ Debuggability mitigation: caring-cli debug tool planned in M1 that can speak CTP from a terminal (documented in task-breakdown.md).
-- ⚠️ Port 52525/TCP + 52526/UDP are working defaults; IANA unassignment must be verified before release (open decision O-3).
+- ⚠️ Discovery uses the fixed port UDP 47823; the transfer listener port varies per session, which is why the firewall rule is scoped to the program rather than to a port (DECISIONS.md, 30 Dec 2026).

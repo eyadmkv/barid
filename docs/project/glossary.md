@@ -18,7 +18,7 @@
 | FGS | Android Foreground Service (dataSync type used here) |
 | TOFU gate | UI + protocol state requiring explicit confirm before unverified sessions proceed |
 | multiConn | Negotiated capability allowing a second data-only connection per session |
-| UniFFI | Rust tooling generating Kotlin (and Swift) bindings |
+| UniFFI | Rust tooling generating Kotlin and C# bindings (Swift for future platforms) |
 | Conformance vectors | Version-pinned byte-level tests defining CTP compliance |
-| Egress | Any network traffic leaving the LAN; Barid must produce none (NFR-1) |
+| Egress | Any network traffic leaving the LAN; Barid must produce none other than the update-manifest fetch (NFR-1) |
 | Word code | Human-readable fingerprint confirmation derived from paired fingerprints |

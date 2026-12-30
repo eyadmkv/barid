@@ -2,9 +2,9 @@
 
 | # | Decision | Options | Blocked by | Target |
 | --- | --- | --- | --- | --- |
-| O-1 | Product name (repo codename "Caring" in use) | Keep Barid · new name (criteria: trademark search, domain/handle availability, no collision with existing apps) | trademark/availability research | M5 |
+| O-1 | Product name — settled 30 Dec 2026: the product is Barid (repo codename "Caring" stays) ([../../DECISIONS.md](../../DECISIONS.md)) | — | — | settled |
 | O-2 | License | MIT · Apache-2.0 · GPL-3.0 · dual | contributor/community input; iOS Store plans | M5 ([../../LICENSE.md](../../LICENSE.md)) |
-| O-3 | Port verification | Confirm 52525/TCP + 52526/UDP unassigned in IANA; else renumber before v1.0 | IANA registry check | before M1 exit |
+| O-3 | Port — settled 30 Dec 2026: discovery uses the fixed port UDP 47823; the transfer listener port varies ([../../DECISIONS.md](../../DECISIONS.md)) | — | — | settled |
 | O-4 | Hotspot orchestration scope | v1.x Android LocalOnlyHotspot spike · defer entirely | on-device spike results | M5+ |
 | O-5 | Windows signing | EV cert · Azure Trusted Signing | cost/availability | M7 |
 | O-6 | Verify-word visualization | emoji codes · word codes · hex-only | UX research | M4 |

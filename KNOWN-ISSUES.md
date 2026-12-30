@@ -2,6 +2,8 @@
 
 This file was added by us after the fact. It is not part of the GLM-5.3 Flash answer; everything else in this repository is that answer, reformatted from a rendered capture. The four defects below came from a separate review, and each one has to be fixed before any of this is treated as a specification.
 
+Status, 30 December 2026: items 1, 3 and 4 are now fixed in the documents (68-byte chunk header, Apache-2.0, .NET 10). Item 2, the Android 16/17 gap, is still open.
+
 ## 1. The chunk header's stated size does not match its own field list
 
 `docs/protocol/protocol-specification.md` section 3.3 calls the binary data header `ChunkHeader(40 B)` and then lists its fields: sessionId (16), fileIndex (4), chunkIndex (8), chunkLen (4), reserved (4) and chunkSha256 (32). Those fields add up to 68 bytes, not 40. Either the size or the field list is wrong. `docs/protocol/message-formats.md` sends DATA frames to the same section, so the error carries over to any implementation written from these documents.

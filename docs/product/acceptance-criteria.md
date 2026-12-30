@@ -1,6 +1,6 @@
 # Acceptance criteria
 
-Format: Given/When/Then. Each maps to FR IDs in [functional-requirements.md](functional-requirements.md)and is testable per [../quality/testing-strategy.md](../quality/testing-strategy.md).
+Format: Given/When/Then. Each maps to FR IDs in [functional-requirements.md](functional-requirements.md) and is testable per [../quality/testing-strategy.md](../quality/testing-strategy.md).
 
 ## Pairing & discovery
 
@@ -25,7 +25,7 @@ Format: Given/When/Then. Each maps to FR IDs in [functional-requirements.md](fun
 - AC-S1: Given any connection attempt, When TLS fingerprint doesn't match paired identity, Then session aborts with code 2001 (trace-verified).
 - AC-S2: Given a MITM proxy, When unpaired client connects, Then pinned/QR-verified flows fail closed; TOFU flow shows fingerprint and requires explicit confirm.
 - AC-S3: Given offer with path: "../../etc/x", Then receiver rejects with 3005 and sanitizes; fuzzed manifests never escape destination root.
-- AC-S4 (NFR-1): Given a release build on both platforms, When exercised across all flows with egress monitoring, Then zero non-LAN packets originate from the app.
+- AC-S4 (NFR-1): Given a release build on both platforms, When exercised across all flows with egress monitoring, Then zero non-LAN packets originate from the app other than the update-manifest fetch.
 
 ## UX baseline
 

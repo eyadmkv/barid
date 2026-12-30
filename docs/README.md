@@ -2,7 +2,7 @@
 
 Up one level: [../README.md](../README.md). This file lists every document in the tree.
 
-Reading order for new contributors: [../VISION.md](../VISION.md) →[product/product-requirements-document.md](product/product-requirements-document.md) →[architecture/system-architecture.md](architecture/system-architecture.md) →[protocol/protocol-overview.md](protocol/protocol-overview.md) → your area below.
+Reading order for new contributors: [../VISION.md](../VISION.md) → [product/product-requirements-document.md](product/product-requirements-document.md) → [architecture/system-architecture.md](architecture/system-architecture.md) → [protocol/protocol-overview.md](protocol/protocol-overview.md) → your area below.
 
 ## Product — docs/product/
 

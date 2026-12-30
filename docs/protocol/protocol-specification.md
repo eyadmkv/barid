@@ -8,7 +8,7 @@ The key words MUST, MUST NOT, SHOULD, MAY are per RFC 2119.
 
 - 1.1. CTP runs over TLS 1.3 (RFC 8446) over TCP. Plaintext MUST NOT be supported.
 - 1.2. Each peer presents a self-signed X.509 certificate containing an Ed25519 public key. Fingerprint := lowercase hex of SHA-256 over the certificate DER.
-- 1.3. Default port 52525/TCP (configurable). One TLS session per connection; connections are not reused across sessions.
+- 1.3. The listener port is not fixed: it varies per run and is advertised through discovery (whose own port is fixed at UDP 47823) and through the QR or manual connection code. One TLS session per connection; connections are not reused across sessions.
 - 1.4. The TLS handshake MUST complete before any CTP frame. Implementations MUST abort if the negotiated TLS version < 1.3.
 
 ## 2. Identity & authentication
@@ -21,7 +21,7 @@ The key words MUST, MUST NOT, SHOULD, MAY are per RFC 2119.
 
 - 3.1. Frame := type(1) reserved(3, zero) length(4, uint32 BE) payload(length).
 - 3.2. type 0x01 JSON control: payload = UTF-8 JSON object, first key type.
-- 3.3. type 0x02 binary data: payload = ChunkHeader(40 B) + chunk bytes. ChunkHeader: sessionId(16) fileIndex(4) chunkIndex(8) chunkLen(4) reserved(4) chunkSha256(32).
+- 3.3. type 0x02 binary data: payload = ChunkHeader(68 B) + chunk bytes. ChunkHeader: sessionId(16) fileIndex(4) chunkIndex(8) chunkLen(4) reserved(4) chunkSha256(32).
 - 3.4. Max JSON frame 1 MiB; max data payload = chunkLen ≤ 4 MiB. Oversize → ERR 1002.
 - 3.5. Unknown control type values: MUST be ignored (frame skipped). Unknown data frames: skip payload, no error (forward-compat: [versioning-and-compatibility.md](versioning-and-compatibility.md)).
 
@@ -44,7 +44,7 @@ The key words MUST, MUST NOT, SHOULD, MAY are per RFC 2119.
 ## 6. Offer / approval (see [file-transfer-specification.md](file-transfer-specification.md))
 
 - 6.1. Sender MUST send OFFER and receive OFFER_ACK before any DATA frame. Violation → ERR 1004.
-- 6.2. Manifest entries: id,name,relPath,size,mime,sha256. relPath sanitized per §9.
+- 6.2. Manifest entries: id,name,relPath,size,mime,sha256. relPath sanitized per §9.1 and [security-requirements.md](security-requirements.md); v1 does not specify a complete sanitisation algorithm.
 - 6.3. Receiver reply: OFFER_ACK{sessionId, accepted:[ids], chunkSize} (may be empty = decline) or REJECT{code}.
 - 6.4. BEGIN{sessionId, order:[ids]} starts streaming. Files transfer sequentially in order; chunks within a file in order; ≤ 4 in-flight DATA frames (receiver MAY slow ACK to throttle).
 
@@ -73,8 +73,8 @@ The key words MUST, MUST NOT, SHOULD, MAY are per RFC 2119.
 {"type":"ERR","code":3004,"message":"chunk hash mismatch","sessionId":"…","context":{…}}
 ```
 
-—registry: error-codes.md. After ERR, the sender decides retry/resume/abort.
+— registry: error-codes.md. After ERR, the sender decides retry/resume/abort.
 
 ## 11. Profiles (transport capability)
 
-HELLO.capabilities MAY include "multiConn" → per-file secondary data connection MAY be opened(TLS, same handshake, DATA-only). Spec v1 defines it; support is optional.
+HELLO.capabilities MAY include "multiConn" → per-file secondary data connection MAY be opened (TLS, same handshake, DATA-only). Spec v1 defines it; support is optional.

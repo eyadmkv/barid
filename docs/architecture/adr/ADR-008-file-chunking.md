@@ -4,7 +4,7 @@ Status: Accepted · Date: January 2026
 
 ## Context
 
-Chunk size determines memory use, resume granularity, pipeline efficiency, and hash cost.Whole-file hashing alone cannot verify partial progress; per-byte hashes add overhead.
+Chunk size determines memory use, resume granularity, pipeline efficiency, and hash cost. Whole-file hashing alone cannot verify partial progress; per-byte hashes add overhead.
 
 ## Options
 
@@ -17,7 +17,7 @@ Chunk size determines memory use, resume granularity, pipeline efficiency, and h
 
 ## Decision
 
-Files are transferred as an ordered sequence of fixed-size chunks (last chunk variable),default 512 KiB, negotiated at session start (bounds 64 KiB–4 MiB) via the OFFER/HELLOcapability exchange. Integrity is layered:
+Files are transferred as an ordered sequence of fixed-size chunks (last chunk variable), default 512 KiB, negotiated at session start (bounds 64 KiB–4 MiB) via the OFFER/HELLO capability exchange. Integrity is layered:
 
 - Chunk hash: each DATA frame carries SHA-256 of its chunk → corruption is detected and isolated immediately (chunking-and-resumption.md).
 - File hash: manifest carries whole-file SHA-256 → completion requires end-to-end match before verified.

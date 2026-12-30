@@ -19,4 +19,4 @@ Related: [../architecture/error-handling-and-recovery.md](../architecture/error-
 
 ## Instruments
 
-iperf3 baseline per environment (context only, not a product claim); engine logs (hashes/metadataonly); automated scenario runner in the container lab; manual scripts for device rows.
+iperf3 baseline per environment (context only, not a product claim); engine logs (hashes/metadata only); automated scenario runner in the container lab; manual scripts for device rows.

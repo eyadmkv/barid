@@ -25,4 +25,4 @@ Related: [system-architecture.md](system-architecture.md) · ADR index · [../pr
 - Approve before bytes. The protocol cannot deliver file data before an OFFER_ACK (protocol spec).
 - TLS 1.3 only. No plaintext mode exists (ADR-006).
 - Receiver-authoritative resume. The receiver's persisted state defines progress (ADR-009).
-- Zero egress. No component may open a non-LAN connection (NFR-1).
+- Zero egress apart from the update check. No component may open a non-LAN connection other than the signed update-manifest fetch on his own site (NFR-1, DECISIONS.md).

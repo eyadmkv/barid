@@ -7,7 +7,7 @@ Status: Accepted · Related: ADR-004 · [../protocol/discovery-specification.md]
 ```mermaid
 flowchart LR
 A[Platform mDNS backend\nNsdManager / Dnssd] --> B[DiscoverySink adapter]
-C[UDP probe 52526\nbroadcast] --> B
+C[UDP probe 47823\nbroadcast] --> B
 B --> D[Core discovery service\nfuse + dedupe + TTL]
 E[QR scan / manual IP] --> D
 D --> F[Device list state\nname · type · fingerprint · addresses · seen]
@@ -33,4 +33,4 @@ F --> G[UI device cards]
 
 ## Failure honesty
 
-If mDNS and probe both return nothing on a network with other Barid devices (verified byreceiver-side "I am available" state), UI states: "This network blocks device discovery.Use Scan QR / Enter IP." — never silently pretend the network is empty([error-handling-and-recovery.md](error-handling-and-recovery.md)).
+If mDNS and probe both return nothing on a network with other Barid devices (verified by receiver-side "I am available" state), UI states: "This network blocks device discovery. Use Scan QR / Enter IP." — never silently pretend the network is empty ([error-handling-and-recovery.md](error-handling-and-recovery.md)).

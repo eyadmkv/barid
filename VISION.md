@@ -2,7 +2,7 @@ Related: [README.md](README.md) · [docs/product/competitive-analysis.md](docs/p
 
 ## Vision statement
 
-Moving a file to the device next to you should take seconds, cost nothing, and revealnothing to anyone. Barid makes direct device-to-device transfer the easy default —as effortless as a cloud sync, as private as a cable.
+Moving a file to the device next to you should take seconds, cost nothing, and reveal nothing to anyone. Barid makes direct device-to-device transfer the easy default — as effortless as a cloud sync, as private as a cable.
 
 ## Positioning
 
@@ -30,4 +30,4 @@ Moving a file to the device next to you should take seconds, cost nothing, and r
 
 ## What Barid deliberately is not
 
-Not a messenger; not a cloud bridge; not an ecosystem play; not a media player;not a fork or rebrand of LocalSend or SHAREit (no proprietary code, branding, or assets from either).
+Not a messenger; not a cloud bridge; not an ecosystem play; not a media player; not a fork or rebrand of LocalSend or SHAREit (no proprietary code, branding, or assets from either).

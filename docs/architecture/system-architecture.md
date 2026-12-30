@@ -17,7 +17,7 @@ ui -->|CTP over TLS 1.3| lan
 lan <--> other
 ```
 
-No cloud, no account services, no update pings: the system boundary is the LAN.
+No cloud, no account services, no telemetry: apart from the signed update manifest on his own site (DECISIONS.md), the system boundary is the LAN.
 
 ## Container view (C4 level 2)
 
@@ -29,13 +29,13 @@ subgraph Android["Android device"]
     aOS["OS: NsdManager · Wi-Fi · MediaStore/SAF · FGS"]
 end
 subgraph Windows["Windows PC"]
-    winui["UI — WinUI 3 + .NET 8"]
-    wCore["Barid Core (Rust) via C-FFI"]
+    winui["UI — WinUI 3 + .NET 10"]
+    wCore["Barid Core (Rust) via UniFFI"]
     wOS["OS: Dnssd/Winsock · Firewall rules"]
 end
 composeUI --> aCore --> aOS
 winui --> wCore --> wOS
-aOS <-->|CTP / TLS 1.3 :52525| wOS
+aOS <-->|CTP / TLS 1.3 (listener port)| wOS
 ```
 
 ## Layers & ownership

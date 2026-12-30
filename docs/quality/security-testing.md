@@ -12,9 +12,9 @@ Related: [../architecture/security-architecture.md](../architecture/security-arc
 | Authorization | protocol traces proving no byte precedes OFFER_ACK (AC-T7); auto-receive policies honored | trace assertions in conformance harness |
 | Traversal/zip-slip | corpus attacks on manifests + folder mode | AC-S3; sanitizer property tests |
 | Replay | capture/replay sessions; token reuse; nonce reuse attempts | all rejected (2xxx/3xxx codes) |
-| Egress audit | release builds on both platforms, all flows exercised, packet capture | zero non-LAN destinations (AC-S4, NFR-1) |
+| Egress audit | release builds on both platforms, all flows exercised, packet capture | zero non-LAN destinations other than the update-manifest fetch (AC-S4, NFR-1) |
 | Dependency review | cargo audit + platform dependency review in CI | no known-vulnerable deps at release |
 
 ## Reporting
 
-Findings → private advisory → fix → regression vector + fuzz seed added. Public disclosure per../../SECURITY.md timeline.
+Findings → private advisory → fix → regression vector + fuzz seed added. Public disclosure per ../../SECURITY.md timeline.

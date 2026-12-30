@@ -4,7 +4,7 @@ Status: Accepted · Date: January 2026
 
 ## Context
 
-An attacker on the same LAN can run a fake discovery record or intercept an unauthenticatedfirst connection. We need a pairing experience as easy as SHAREit's, with LocalSend-gradeprivacy, and a trust model that survives "the same stranger appears twice".
+An attacker on the same LAN can run a fake discovery record or intercept an unauthenticated first connection. We need a pairing experience as easy as SHAREit's, with LocalSend-grade privacy, and a trust model that survives "the same stranger appears twice".
 
 ## Requirements
 
@@ -28,7 +28,7 @@ Three trust states per remote device:
 - Pairing: scanning the QR imports {fingerprint, ip, port, oneTimeToken}; both sides confirm the pairing handshake (pairing-and-authentication.md); the fingerprint is then pinned.
 - Paired (trusted): fingerprint pinned; optional auto-approve-receive per-device toggle (default off for files, on for text — configurable); revoke = Forget.
 
-TOFU remains the fallback when pairing happened over manual IP: first connection shows thefingerprint prominently and requires confirmation to trust.
+TOFU remains the fallback when pairing happened over manual IP: first connection shows the fingerprint prominently and requires confirmation to trust.
 
 ## Consequences
 

@@ -7,7 +7,7 @@ Status: Accepted (planning) · Related: ADR-002, ADR-010 · [../platforms/androi
 ```text
 :app                 — Compose UI, DI, navigation
 :core-ffi            — UniFFI-generated Kotlin bindings (from /core Rust crate)
-:core-adapter        — Kotlin adapters implementing core PlatformHooks (mDNS via NsdManager,                       storage paths, notification/FGS controller, interface enumeration)
+:core-adapter        — Kotlin adapters implementing core PlatformHooks (mDNS via NsdManager, storage paths, notification/FGS controller, interface enumeration)
 :feature-send
 :feature-receive
 :feature-devices

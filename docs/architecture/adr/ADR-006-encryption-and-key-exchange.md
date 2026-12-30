@@ -9,7 +9,7 @@ All traffic is LAN-local but the LAN is adversarial by default (shared dorm/offi
 ## Requirements
 
 - Every connection encrypted + mutually authenticated; fingerprint identity; no CA; no pins in code.
-- Platform-independent; implemented once in the Rust core (rustls) to avoid OS TLS variance(e.g., .NET's SslStream relies on Schannel, whose TLS 1.3 defaults differ across Windows builds).
+- Platform-independent; implemented once in the Rust core (rustls) to avoid OS TLS variance (e.g., .NET's SslStream relies on Schannel, whose TLS 1.3 defaults differ across Windows builds).
 
 ## Options
 
@@ -22,9 +22,9 @@ All traffic is LAN-local but the LAN is adversarial by default (shared dorm/offi
 
 ## Decision
 
-- Each device generates an Ed25519 key pair at first run; a self-signed certificate(Ed25519 signature, 10-year validity) wraps the public key.
+- Each device generates an Ed25519 key pair at first run; a self-signed certificate (Ed25519 signature, 10-year validity) wraps the public key.
 - Fingerprint = SHA-256 of the certificate DER, shown in UI as hex groups + word code.
-- TLS 1.3 only, both directions verify peer fingerprint against the trust store:paired → must match pin, else abort 2001; unpaired → TOFU UI gate before any payload.
+- TLS 1.3 only, both directions verify peer fingerprint against the trust store: paired → must match pin, else abort 2001; unpaired → TOFU UI gate before any payload.
 - Cipher policy: rustls defaults (TLS13_AES_128_GCM / CHACHA20_POLY1305); no configuration knobs exposed.
 
 ## Consequences

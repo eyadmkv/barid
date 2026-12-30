@@ -17,4 +17,4 @@ Related: [testing-strategy.md](testing-strategy.md)
 
 ## Environment discipline
 
-Emulators for logic paths; real radios required for I-1/I-2 (emulator mDNS is not representative).Results logged per device-matrix row (android.md, windows.md).
+Emulators for logic paths; real radios required for I-1/I-2 (emulator mDNS is not representative). Results logged per device-matrix row (android.md, windows.md).

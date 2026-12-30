@@ -12,4 +12,4 @@ Related: [development-phases.md](development-phases.md) · [task-breakdown.md](t
 | M5 | Hardening | Recovery matrix full, security passes, text/link share | N-4..N-9, security gates, AC-T5/6 | M4 |
 | M6 | UX completion | Themes, a11y, onboarding, error UX polish | a11y passes; AC-U1 | M5 |
 | M7 | Release candidates | Signing, packages, docs | RC checklist green | M6 |
-| M8 | v1.0 public | Store/direct distribution | channels live; license + name decided | M7 |
+| M8 | v1.0 public | Direct distribution from his own site | channels live; license + name decided | M7 |

@@ -1,6 +1,6 @@
 # Future platforms
 
-Status: design-fit only — no commitment of dates · Related: ADR-002
+Status: design-fit only — out of scope for now (DECISIONS.md, 30 Dec 2026), no commitment of dates · Related: ADR-002
 
 ## Linux
 

@@ -4,8 +4,8 @@ Every significant decision is recorded here. Statuses: Accepted (binding for pla
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| ADR-001 | Windows stack: WinUI 3 + .NET 8 | Accepted (validation spike before M1 exit) |
-| ADR-002 | Shared Rust core + native UIs (UniFFI/FFI) | Accepted |
+| ADR-001 | Windows stack: WinUI 3 + .NET 10 | Accepted (validation spike before M1 exit) |
+| ADR-002 | Shared Rust core + native UIs (UniFFI) | Accepted |
 | ADR-003 | Transport: TLS 1.3 over TCP; QUIC deferred | Accepted |
 | ADR-004 | Discovery: mDNS/DNS-SD primary + UDP probe + QR direct fallbacks | Accepted |
 | ADR-005 | Pairing: QR fingerprint exchange + TOFU + explicit approval | Accepted |
@@ -16,4 +16,4 @@ Every significant decision is recorded here. Statuses: Accepted (binding for pla
 | ADR-010 | Android: FGS dataSync only during active sessions; no background receive | Accepted |
 | ADR-011 | Protocol versioning: version/minVersion negotiation, additive evolution | Accepted |
 
-Not yet ADRs (tracked in [../../project/open-decisions.md](../../project/open-decisions.md)):product naming, license, port IANA verification, hotspot orchestration scope, multi-device fan-out design.ADR template: Context → Requirements → Options → Trade-offs → Decision → Consequences → Sources.
+Not yet ADRs (tracked in [../../project/open-decisions.md](../../project/open-decisions.md)): license, hotspot orchestration scope, multi-device fan-out design. ADR template: Context → Requirements → Options → Trade-offs → Decision → Consequences → Sources.

@@ -6,9 +6,9 @@ Status: planned · Related: [windows.md](windows.md) · [android.md](android.md)
 
 | Channel | Artifact | Notes |
 | --- | --- | --- |
-| Direct download | Inno Setup EXE (x64) | Registers firewall rule; per-user + per-machine modes |
-| Microsoft Store | MSIX | Store identity; auto-updates |
-| winget | Manifest PR to winget-pkgs | Points to GitHub releases |
+| Direct download | NSIS installer .exe (x64) | Per-user install; one optional elevated step adds the Private-profile firewall rule, and declining it falls back to the Windows prompt (DECISIONS.md) |
+| Microsoft Store | MSIX | Not used — distribution is from his own site (DECISIONS.md) |
+| winget | Manifest PR to winget-pkgs | Points to the release download on his own site |
 | Portable zip | Unpacked build | No firewall rule — first-run card guides manual allow |
 
 Signing: decision pending (EV cert vs Azure Trusted Signing) — tracked in [../project/open-decisions.md](../project/open-decisions.md); required before v1.0 stable.
@@ -17,12 +17,12 @@ Signing: decision pending (EV cert vs Azure Trusted Signing) — tracked in [../
 
 | Channel | Artifact | Notes |
 | --- | --- | --- |
-| Play Store | AAB | Internal → closed → production; permissions declarations + review notes (APK-sharing scope) |
+| Play Store | AAB | Not used — distribution is from his own site (DECISIONS.md) |
 | Direct APK | Signed APK | "Install unknown apps" flow documented; same signing key as Play |
 
 ## Common
 
-- Auto-update: Windows via Store/winget only (no self-update service — egress principle, NFR-1); Android via Play; direct channels show manual update notice.
+- Auto-update: Windows through tauri-plugin-updater against the signed manifest on his own site; Android downloads the new APK by itself on unmetered connections and asks the user to install it ([updater plan](../updater/README.md)). That manifest fetch is the only non-LAN request the app makes (NFR-1).
 - Release artifacts are reproducible from CI; checksums published per release.
 - No telemetry-gated installers, no bundled offers, no download-redirect chains (product principles).
 - docs/quality/

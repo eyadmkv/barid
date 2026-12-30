@@ -57,5 +57,5 @@ Note over S: in-connection fingerprint BBBB… ≠ QR AAAA… → ERR 2002 → a
 
 - S→R DATA chunk=77 → R→S ERR 3001 "storage full" (context: file=f1).
 - Engine: session → paused (sender), receiver state intact.
-- User frees space → receiver UI "Resume" → engine resumes at nextChunk perchunking-and-resumption.md — no re-approval (same manifestHash).
+- User frees space → receiver UI "Resume" → engine resumes at nextChunk per chunking-and-resumption.md — no re-approval (same manifestHash).
 - docs/ux/

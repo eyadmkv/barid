@@ -4,7 +4,7 @@ Verification methods per row are defined in [../quality/testing-strategy.md](../
 
 | ID | Category | Requirement | Verification |
 | --- | --- | --- | --- |
-| NFR-1 | Privacy | App performs zero internet egress; no analytics/tracking libraries of any kind | Static dependency audit + egress test (security-testing.md) |
+| NFR-1 | Privacy | App performs no internet egress except the signed update-manifest fetch on his own site (DECISIONS.md); no analytics/tracking libraries of any kind | Static dependency audit + egress test (security-testing.md) |
 | NFR-2 | Security | TLS 1.3 on every connection; no plaintext fallback; fingerprints pinned | TLS audit + negative tests |
 | NFR-3 | Security | No file byte is accepted before explicit approval (unpaired) or policy-approved receive (paired) | Protocol state machine tests |
 | NFR-4 | Reliability | Transfer state survives process kill, sleep, and network switch; resumable at chunk granularity | network-condition-testing.md |
@@ -19,4 +19,4 @@ Verification methods per row are defined in [../quality/testing-strategy.md](../
 | NFR-13 | Data hygiene | No unbounded growth: history/partial-file retention policies enforced ([../architecture/data-and-storage.md](../architecture/data-and-storage.md)) | Storage tests |
 | NFR-14 | Maintainability | Platform shells stay thin: ≥ 80% of transfer/protocol logic in core (goal, enforced by review) | Architecture review |
 
-Assumption to validate on-device: NFR-5/6 on hotspot networks may be lower; hotspot behavior isexplicitly a test condition, not a guarantee.
+Assumption to validate on-device: NFR-5/6 on hotspot networks may be lower; hotspot behavior is explicitly a test condition, not a guarantee.

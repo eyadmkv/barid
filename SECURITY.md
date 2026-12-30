@@ -24,6 +24,6 @@ Related: [docs/architecture/security-architecture.md](docs/architecture/security
 - No network egress by design: the app performs no internet connections; releases must pass an egress audit (release-validation-checklist.md).
 - Threat model maintained in [docs/architecture/security-architecture.md](docs/architecture/security-architecture.md) — every architectural PR that affects trust, pairing, or transfer must update it.
 - Fuzzing required for all protocol frame parsers before beta (security-testing.md).
-- Least privilege: platform permission requests are individually justified indocs/platforms/permissions-and-os-restrictions.md.
+- Least privilege: platform permission requests are individually justified in docs/platforms/permissions-and-os-restrictions.md.
 - No silent auto-accept: incoming transfers from unpaired devices always require explicit user approval.
-- Coordinated versions: protocol security fixes bump the protocol version and are documented inversioning-and-compatibility.md.
+- Coordinated versions: protocol security fixes bump the protocol version and are documented in versioning-and-compatibility.md.

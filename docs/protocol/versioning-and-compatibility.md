@@ -27,5 +27,5 @@ Status: normative · Related: ADR-011
 
 ## Spec governance
 
-- docs/protocol/ is the single normative source; every change = PR + ADR (if decision-level) +updated conformance vectors, tagged CTP/1.x ([../quality/protocol-compatibility-testing.md](../quality/protocol-compatibility-testing.md)).
+- docs/protocol/ is the single normative source; every change = PR + ADR (if decision-level) + updated conformance vectors, tagged CTP/1.x ([../quality/protocol-compatibility-testing.md](../quality/protocol-compatibility-testing.md)).
 - Golden vectors are version-pinned; a vector set defines exactly one minor version.

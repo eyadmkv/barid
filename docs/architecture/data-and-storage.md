@@ -8,7 +8,7 @@ Status: Accepted · Related: ADR-009 · NFR-13
 | --- | --- | --- | --- |
 | Identity | Keychain-equivalent: app-private file, 0600 | Ed25519 seed, device name, settings | Until app data cleared |
 | Trust store | SQLite | Peer fingerprint, display name, paired-at, verify state, per-device auto-receive flag | Until user Forget |
-| Session state | SQLite | manifest hash, peer fp, chunk size, per-file: size, path(.cpart), chunk bitmap, contiguous offset, state | 72 h after last activity (configurable) |
+| Session state | SQLite | manifest hash, peer fp, chunk size, per-file: size, path (.cpart), chunk bitmap, contiguous offset, state | 72 h after last activity (configurable) |
 | History | SQLite | session summary + per-file outcome, timestamps, peer, direction, bytes | 90 days default (configurable, max entries 5,000) |
 | Partials | .cpart files in destination dir | Received bytes | Deleted on cancel (unless keep-partial), on verify-fail per policy, on retention expiry |
 | Settings | SQLite KV | Download dir, auto-receive policy, discovery toggles, theme | Persistent |

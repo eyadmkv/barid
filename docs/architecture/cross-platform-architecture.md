@@ -7,10 +7,10 @@ Status: Accepted · Related: ADR-002 · [../platforms/future-platforms.md](../pl
 Three artifacts guarantee platform independence:
 
 - CTP specification (language-neutral) — [../protocol/protocol-specification.md](../protocol/protocol-specification.md).
-- Rust core — reference implementation of everything below the UI.
+- Rust core — reference implementation of everything below the UI, exposed to both platforms through UniFFI-generated bindings (Kotlin on Android, C# on Windows).
 - Conformance vectors — byte-level tests any implementation must pass ([../quality/protocol-compatibility-testing.md](../quality/protocol-compatibility-testing.md)).
 
-## The FFI contract (stability target)
+## The UniFFI contract (stability target)
 
 | Surface | Shape |
 | --- | --- |
@@ -21,7 +21,7 @@ Three artifacts guarantee platform independence:
 | Events (single callback) | DiscoveryEvent · SessionEvent · TransferEvent · PairingEvent · ErrorEvent |
 | Storage | set_download_dir(), history_query(), retention_policy() |
 
-Rules: no UI types cross the boundary; events are data; platform adapters inject OS hooks(mDNS backend, paths, FGS controller) at init.
+Rules: no UI types cross the boundary; events are data; platform adapters inject OS hooks (mDNS backend, paths, FGS controller) at init.
 
 ## Future platforms — fit check
 
@@ -31,4 +31,4 @@ Rules: no UI types cross the boundary; events are data; platform adapters inject
 | macOS (SwiftUI) | Native | Full | NWBrowser mDNS adapter, sandbox entitlements, notarization |
 | iOS (SwiftUI) | Native | Full | Local-network privacy prompt, no true background: accept-while-foreground model (documented limitation) |
 
-No redesign of protocol or core is required by any future platform — only a new shell + adapter(ADR-002).
+No redesign of protocol or core is required by any future platform — only a new shell + adapter (ADR-002).

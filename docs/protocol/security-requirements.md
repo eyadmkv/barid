@@ -11,7 +11,7 @@ Status: normative · Related: security-architecture.md · ADR-005/006
 - Rate-limit: ≤5 pending offers/peer; ≤2 concurrent sessions/peer.
 - Persist trust rows + history with peer fingerprint (forensics for replay/impersonation review).
 - Ignore unknown JSON keys; skip unknown frames (forward compatibility is a security property: prevents misparse-as-trust).
-- Zero egress: implementations MUST NOT open non-LAN connections; update checks, if ever added, MUST be explicit and off by default.
+- Zero egress except updates: implementations MUST NOT open non-LAN connections other than the signed update-manifest fetch on the project's own site (DECISIONS.md); no other update or telemetry traffic is permitted.
 
 ## MUST NOT
 
@@ -29,4 +29,4 @@ Status: normative · Related: security-architecture.md · ADR-005/006
 ## Guaranteed vs not (mirrors security-architecture; repeated here for implementers)
 
 - ✅ Encrypted, authenticated channel after pairing; approval-before-bytes; content-verified delivery.
-- ❌ No protection for malicious payload inside an approved file; no protection if user approves anunverified impersonator; no availability guarantee on isolated networks.
+- ❌ No protection for malicious payload inside an approved file; no protection if user approves an unverified impersonator; no availability guarantee on isolated networks.

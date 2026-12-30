@@ -31,7 +31,7 @@ Status: Accepted · Related: ADR-005/006 · [../protocol/security-requirements.m
 
 - No file byte reaches the receiver before explicit approval (protocol-enforced, testable: AC-T7).
 - All traffic is TLS 1.3-encrypted with pinned peer identity after pairing.
-- Zero internet egress; zero third-party network services.
+- No internet egress apart from the signed update-manifest fetch on his own site (DECISIONS.md); zero third-party network services.
 - Received files are byte-verified (chunk + whole-file SHA-256) or marked failed.
 
 ## Non-guarantees (stated plainly)

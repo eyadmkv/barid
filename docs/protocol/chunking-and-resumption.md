@@ -4,7 +4,7 @@ Status: normative · Related: ADR-008, ADR-009
 
 ## Chunk math
 
-- chunkSize negotiated in OFFER_ACK (bounds 64 KiB–4 MiB, default 512 KiB). Sender MUST honorreceiver's value.
+- chunkSize negotiated in OFFER_ACK (bounds 64 KiB–4 MiB, default 512 KiB). Sender MUST honor receiver's value.
 - chunkCount = ceil(size / chunkSize); last chunk length = size − (count−1)×chunkSize.
 - fileOffset(chunkIndex) = chunkIndex × chunkSize. chunkSha256 covers exactly the payload bytes.
 
@@ -25,10 +25,10 @@ Invariant: bytes may be sparse only if bitmap tracks them; nextChunk = first ind
 
 - Sender reconnects (same or new TCP) → HELLO (pinned peer) → RESUME_QUERY{manifestHash}.
 - Receiver: state exists → RESUME_INFO{files:[{id, bytesOk, nextChunk, chunkSize}]}.
-- Sender validates chunkSize matches its manifest-derived size (receiver's value isauthoritative; sender re-chunks if it changed → new manifest hash → fresh session instead).
+- Sender validates chunkSize matches its manifest-derived size (receiver's value is authoritative; sender re-chunks if it changed → new manifest hash → fresh session instead).
 - Sender streams from each file's nextChunk (and bitmap holes after nextChunk).
 - Verify §file-transfer completion rules unchanged.
-- No state on receiver → RESUME_MISSING{} → sender offers fresh (re-approval required —different manifest identity).
+- No state on receiver → RESUME_MISSING{} → sender offers fresh (re-approval required — different manifest identity).
 
 ## Edge cases
 

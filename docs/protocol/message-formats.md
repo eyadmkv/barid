@@ -12,7 +12,7 @@ Status: normative · Framing: [protocol-specification.md](protocol-specification
 
 ## Control messages (JSON)
 
-| type | Direction | Key fields (beyond type,sessionId) |
+| type | Direction | Key fields (beyond type, sessionId) |
 | --- | --- | --- |
 | HELLO / HELLO_ACK | both | protocol:"CTP", version, minVersion, deviceId, deviceName, deviceType, capabilities[], nonce, timestamp |
 | PAIR_REQUEST | sender | tok, myFingerprint, deviceName |
@@ -38,10 +38,10 @@ Status: normative · Framing: [protocol-specification.md](protocol-specification
 
 ## Canonicalization rules (for manifestHash)
 
-JSON with sorted keys, no whitespace, UTF-8; manifestHash = SHA-256(canonical OFFER.files array JSON).Both sides MUST derive identically ([chunking-and-resumption.md](chunking-and-resumption.md)).
+JSON with sorted keys, no whitespace, UTF-8; manifestHash = SHA-256(canonical OFFER.files array JSON). Both sides MUST derive identically ([chunking-and-resumption.md](chunking-and-resumption.md)).
 
 ## Example OFFER
 
 ```json
-{"type":"OFFER","sessionId":"a1b2…","manifestHash":"9f2c…","totalBytes":1048576, "files":[{"id":"f1","name":"report.pdf","relPath":"docs/report.pdf",           "size":1048576,"mime":"application/pdf","sha256":"<64hex>"}]}
+{"type":"OFFER","sessionId":"a1b2…","manifestHash":"9f2c…","totalBytes":1048576, "files":[{"id":"f1","name":"report.pdf","relPath":"docs/report.pdf", "size":1048576,"mime":"application/pdf","sha256":"<64hex>"}]}
 ```

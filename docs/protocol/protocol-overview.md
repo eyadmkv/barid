@@ -4,9 +4,9 @@ Status: normative companion to [protocol-specification.md](protocol-specificatio
 
 ## Identity
 
-- Name: CTP (Caring Transfer Protocol) · Version 1.x · Name rationale: repo codename; product naming is a separate open decision ([../project/open-decisions.md](../project/open-decisions.md)).
-- mDNS service: _caring._tcp.local. · TCP 52525 (control+data) · UDP 52526 (probe fallback).
-- Ports are configurable; defaults must be IANA-verified before release (open decision O-3).
+- Name: CTP (Caring Transfer Protocol) · Version 1.x · Name rationale: CTP keeps the repository codename; the product name is settled as Barid ([../../DECISIONS.md](../../DECISIONS.md)).
+- mDNS service: _caring._tcp.local. · the listener port for control+data varies and is advertised · UDP 47823 (fixed; probe fallback).
+- The discovery port is fixed at 47823; the listener port is configurable and advertised (DECISIONS.md).
 
 ## Stack
 
@@ -20,7 +20,7 @@ Status: normative companion to [protocol-specification.md](protocol-specificatio
 
 ## Roles
 
-- Listener (every available device): accepts TLS on 52525, verifies peer fingerprint policy, handles HELLO/OFFER/RESUME.
+- Listener (every available device): accepts TLS on its advertised listener port, verifies peer fingerprint policy, handles HELLO/OFFER/RESUME.
 - Sender: dials, handshakes, offers, streams chunks, drives session.
 - Devices are symmetric: any device may play either role concurrently in separate sessions.
 
@@ -30,7 +30,7 @@ Status: normative companion to [protocol-specification.md](protocol-specificatio
 sequenceDiagram
 participant S as Sender
 participant R as Receiver (listener)
-S->>R: TCP connect :52525
+S->>R: TCP connect (listener port)
 S->>R: TLS 1.3 handshake (certs exchanged)
 Note over S,R: fingerprint policy check (pinned/TOFU)
 S->>R: HELLO{version,deviceId,name,caps}
@@ -41,4 +41,4 @@ S->>R: BEGIN → DATA* → (PROGRESS_ACK)* → per file COMPLETE
 R->>S: SESSION_RESULT{per-file verified/failed}
 ```
 
-Discovery and pairing precede this and are specified indiscovery-specification.md andpairing-and-authentication.md.
+Discovery and pairing precede this and are specified in discovery-specification.md and pairing-and-authentication.md.

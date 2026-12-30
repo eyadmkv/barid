@@ -1,15 +1,15 @@
 # ADR-001: Windows desktop technology
 
-Status: Accepted (planning) — validation spike required before M1 exit · Date: January 2026
+Status: Accepted (planning) — validation spike required before M1 exit · Date: January 2026 · Revised 30 December 2026: .NET 10, UniFFI bindings and the NSIS per-user installer (DECISIONS.md)
 
 ## Context
 
-Windows is a first-release platform. The choice determines UI nativeness, packaging, and howeasily the Rust core integrates. The brief requires evaluating technologies objectively ratherthan defaulting to a cross-platform UI framework.
+Windows is a first-release platform. The choice determines UI nativeness, packaging, and how easily the Rust core integrates. The brief requires evaluating technologies objectively rather than defaulting to a cross-platform UI framework.
 
 ## Requirements
 
 - Native Windows 11 look/feel, light+dark, accessibility (UIA).
-- Consumes the Rust core via C FFI; no managed-server dependency.
+- Consumes the Rust core through UniFFI-generated bindings; no managed-server dependency.
 - Signed installer; background networking without app-store restrictions.
 - Long-term viability (Microsoft-backed or thriving OSS).
 
@@ -17,8 +17,8 @@ Windows is a first-release platform. The choice determines UI nativeness, packag
 
 | Option | Nativeness | Core interop | Packaging | Risk |
 | --- | --- | --- | --- | --- |
-| WinUI 3 / .NET 8 | ★★★ (Mica, native controls, Fluent) | C-FFI via P/Invoke — simple | MSIX/Store, Inno, winget | WinUI 3 packaging quirks (documented by MS); Windows-only (acceptable: other platforms get native UIs) |
-| WPF + .NET 8 | ★★ (mature, dated default look) | Same as above | Mature | Off-fluent look on Win11 |
+| WinUI 3 / .NET 10 | ★★★ (Mica, native controls, Fluent) | UniFFI bindings (P/Invoke underneath) — simple | NSIS .exe, per-user | WinUI 3 packaging quirks (documented by MS); Windows-only (acceptable: other platforms get native UIs) |
+| WPF + .NET 10 | ★★ (mature, dated default look) | Same as above | Mature | Off-fluent look on Win11 |
 | Avalonia | ★★ | Same | Good | Third-party stack; own Fluent theme approximations |
 | Flutter Desktop | ★★ (own rendering) | FFI | Good | Draws entire UI (not native controls); LocalSend's choice — we deliberately differ to stay native-first |
 | Tauri 2 | ★★ (web UI) | Rust-native (synergy!) | NSIS/MSI | Web-UI accessibility/perf overhead; two UI paradigms |
@@ -27,13 +27,13 @@ Windows is a first-release platform. The choice determines UI nativeness, packag
 
 ## Decision
 
-WinUI 3 on .NET 8 for the Windows shell, consuming the Rust core through a C ABI. Windows isthe only XAML platform in scope, so WinUI 3's platform exclusivity costs nothing today; futureplatforms were already decided to be native (ADR-002).
+WinUI 3 on .NET 10 for the Windows shell, consuming the Rust core through UniFFI-generated bindings. .NET 10 is the current LTS; .NET 8 left support on 10 November 2026. Windows is the only XAML platform in scope, so WinUI 3's platform exclusivity costs nothing today; future platforms were already decided to be native (ADR-002).
 
 ## Consequences
 
-- ✅ Most native result for the primary desktop audience; UIA accessibility; MSIX + winget distribution.
-- ✅ .NET desktop app can call Rust via P/Invoke without a runtime bridge.
-- ⚠️ Spike M1 must validate: WinUI 3 unpackaged vs MSIX trade-offs, FFI marshaling of async events into the UI thread, and WebView2-free UI (no web content anywhere).
+- ✅ Most native result for the primary desktop audience; UIA accessibility; a plain .exe with an NSIS installer, installed per-user and distributed from his own site.
+- ✅ .NET desktop app can call Rust through the UniFFI-generated bindings without a runtime bridge.
+- ⚠️ Spike M1 must validate: the per-user NSIS install (no MSIX, installed files writable by the user so the updater can replace them), FFI marshaling of async events into the UI thread, and WebView2-free UI (no web content anywhere).
 - ⚠️ If the spike fails (e.g., FFI eventing friction), fallback is Avalonia — decision would be superseded by a new ADR.
 
 ## Sources

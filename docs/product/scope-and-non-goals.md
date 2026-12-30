@@ -4,15 +4,15 @@ Related: PRD · [feature-prioritization.md](feature-prioritization.md)
 
 ## In scope (v1.0)
 
-Local-network discovery, QR/manual pairing, file/folder/text/link transfer between Android andWindows with approval, progress, pause/resume/cancel, integrity verification, history, and trustmanagement. Full list: [functional-requirements.md](functional-requirements.md).
+Local-network discovery, QR/manual pairing, file/folder/text/link transfer between Android and Windows with approval, progress, pause/resume/cancel, integrity verification, history, and trust management. Full list: [functional-requirements.md](functional-requirements.md).
 
 ## Deferred to v1.x
 
-APK sharing, selective accept, multi-device sends, clipboard shortcuts, "open on receiver",connection-code pairing beyond raw IP entry, Android↔Android routerless modes.
+APK sharing, selective accept, multi-device sends, clipboard shortcuts, "open on receiver", connection-code pairing beyond raw IP entry, Android↔Android routerless modes.
 
-## Future (tracked, not promised)
+## Future (out of scope for now — tracked, not promised)
 
-Linux/macOS/iOS, hotspot orchestration, QUIC transport, Wi-Fi Aware/Direct routerless transfers,plugin-style extensibility. Tracked in [../project/open-decisions.md](../project/open-decisions.md)and [../architecture/adr/ADR-003-network-transport.md](../architecture/adr/ADR-003-network-transport.md).
+Linux/macOS/iOS, hotspot orchestration, QUIC transport, Wi-Fi Aware/Direct routerless transfers, plugin-style extensibility. Tracked in [../project/open-decisions.md](../project/open-decisions.md) and [../architecture/adr/ADR-003-network-transport.md](../architecture/adr/ADR-003-network-transport.md).
 
 ## Non-goals (we will not build these)
 

@@ -19,4 +19,4 @@ Related: [information-architecture.md](information-architecture.md) · [platform
 
 ## Cross-platform consistency contract
 
-Same section names, same icons' meanings, same ordering of actions within a screen; onlycontainers/gestures differ. Enforced by review against [screen-specifications.md](screen-specifications.md).
+Same section names, same icons' meanings, same ordering of actions within a screen; only containers/gestures differ. Enforced by review against [screen-specifications.md](screen-specifications.md).

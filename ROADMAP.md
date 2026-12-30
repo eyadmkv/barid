@@ -2,7 +2,7 @@ Related: [docs/project/development-phases.md](docs/project/development-phases.md
 
 ## Release strategy
 
-Two first-release platforms (Android, Windows) shipped together, because each validates theother: two independent implementations of the same protocol are the strongest guarantee theprotocol spec is real. Later platforms join by consuming the same Rust core with a native UI.
+Two first-release platforms (Android, Windows) shipped together, because each validates the other: two independent implementations of the same protocol are the strongest guarantee the protocol spec is real. Later platforms join by consuming the same Rust core with a native UI.
 
 ## Phases
 
@@ -13,8 +13,8 @@ Two first-release platforms (Android, Windows) shipped together, because each va
 | 2 | MVP (M2–M4) | Daily-usable transfers | mDNS discovery; QR pairing; multi-file + folder send; receive approval; progress/pause/cancel; both directions; history | Phase 1; ADR-004, ADR-005, ADR-009, ADR-010 |
 | 3 | Hardening (M5–M6) | Trustworthy under bad conditions | Interrupted-transfer recovery tested under packet loss/sleep; security checklist green; text/link sharing; transfer queue | Phase 2 |
 | 4 | Polish (M7) | First public release | Accessibility pass, light/dark themes, onboarding, error UX, i18n-ready strings, release checklist | Phase 3 |
-| 5 | Distribution (M8) | Installable releases | Signed Windows installer + Play-internal-track Android build; firewall/onboarding handled by installers | Phase 4 |
-| 6 | Expansion | Linux, macOS, iOS; hotspot orchestration; QUIC evaluation | Per [docs/platforms/future-platforms.md](docs/platforms/future-platforms.md) | Phase 5 |
+| 5 | Distribution (M8) | Installable releases | Signed NSIS installer for Windows and a signed APK for Android, both from his own site; firewall/onboarding handled by installers | Phase 4 |
+| 6 | Expansion (out of scope for now — DECISIONS.md) | Linux, macOS, iOS; hotspot orchestration; QUIC evaluation | Per [docs/platforms/future-platforms.md](docs/platforms/future-platforms.md) | Phase 5 |
 
 ## Milestone → docs traceability
 
@@ -26,6 +26,6 @@ Two first-release platforms (Android, Windows) shipped together, because each va
 
 ## Near-term decision gates
 
-- Before M1: confirm TCP port is unassigned (IANA) — ADR-007; validate rustls+UniFFI on both toolchains.
+- Before M1: validate rustls+UniFFI on both toolchains (the discovery port is fixed at 47823 — DECISIONS.md).
 - Before M2: on-device verification of mDNS behavior on Android hotspot networks ([docs/platforms/android.md](docs/platforms/android.md)).
-- Before M5: choose license (unblocks public beta) — [LICENSE.md](LICENSE.md); finalize product name — open-decisions.md.
+- Before M5: choose license (unblocks public beta) — [LICENSE.md](LICENSE.md).

@@ -26,4 +26,4 @@ Related: VISION.md · user-flows.md
 | UC-9 | Maya → Cancel a wrong 10 GB queue mid-flight | FR-9 |
 | UC-10 | Amina → Get file when receiver storage runs out, then retry | error/recovery |
 
-Anti-use-cases (explicitly unsupported): anonymous internet file drop; background stealth receive;broadcast-to-strangers; anything requiring an account.
+Anti-use-cases (explicitly unsupported): anonymous internet file drop; background stealth receive; broadcast-to-strangers; anything requiring an account.

@@ -1,6 +1,6 @@
 # Feature prioritization
 
-Method: MoSCoW, weighted by user value, risk, and protocol dependency order. "Release" columns mapto [../project/milestones.md](../project/milestones.md). Anything not listed here that appears infunctional-requirements.md is marked there.
+Method: MoSCoW, weighted by user value, risk, and protocol dependency order. "Release" columns map to [../project/milestones.md](../project/milestones.md). Anything not listed here that appears in functional-requirements.md is marked there.
 
 ## Must (MVP — releases v0.x → v1.0)
 
@@ -19,14 +19,14 @@ Method: MoSCoW, weighted by user value, risk, and protocol dependency order. "Re
 
 ## Should (v1.x)
 
-APK sharing (FR-5 — Android policy caveat), selective accept (FR-13), multi-device send (FR-23),manual connect polish (FR-16 code form), queue management UI depth.
+APK sharing (FR-5 — Android policy caveat), selective accept (FR-13), multi-device send (FR-23), manual connect polish (FR-16 code form), queue management UI depth.
 
 ## Could (needs validation)
 
-Clipboard shortcuts (FR-22 — permission/UX risk), "open on receiver" (FR-24 — receiver-sidelauncher integration), hotspot orchestration (OS-dependent; see../platforms/android.md), QUIC.
+Clipboard shortcuts (FR-22 — permission/UX risk), "open on receiver" (FR-24 — receiver-side launcher integration), hotspot orchestration (OS-dependent; see ../platforms/android.md), QUIC.
 
 ## Won't (this product)
 
 See [scope-and-non-goals.md](scope-and-non-goals.md) non-goals table.
 
-Sequencing rationale: security primitives (approval, TLS, fingerprints) precede convenience;recovery precedes breadth; platform breadth precedes exotic transports. No convenience featuremay weaken the approval-first model.
+Sequencing rationale: security primitives (approval, TLS, fingerprints) precede convenience; recovery precedes breadth; platform breadth precedes exotic transports. No convenience feature may weaken the approval-first model.

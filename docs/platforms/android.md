@@ -20,7 +20,7 @@ Status: Accepted (planning) · Related: ADR-010 · android-architecture.md
 - M2: NsdManager discovery, QR pairing, Compose screens (S1–S4), FGS transfer path, MediaStore saves.
 - M3: folders (SAF tree), resume, history, trust management UI.
 - M4: theming, accessibility, onboarding/permissions flows.
-- M5: Play-internal track; policy review checklist (APK-sharing scope, permissions justifications).
+- M5: signed direct APK release (no Play Store — DECISIONS.md); policy review checklist (APK-sharing scope, permissions justifications).
 
 ## Test devices matrix (minimum)
 

@@ -4,7 +4,7 @@ Status: Accepted · Date: January 2026
 
 ## Context
 
-Android (verified, developer.android.com, Jan 2026): background network/process execution isrestricted (Doze, app standby, OEM killers); Android 14 requires foreground-service types(dataSync needs the FOREGROUND_SERVICE_DATA_SYNC permission); Android 15 tightens dataSyncruntime behavior. Users expect transfers to finish when they background the app.
+Android (verified, developer.android.com, Jan 2026): background network/process execution is restricted (Doze, app standby, OEM killers); Android 14 requires foreground-service types (dataSync needs the FOREGROUND_SERVICE_DATA_SYNC permission); Android 15 tightens dataSync runtime behavior. Users expect transfers to finish when they background the app.
 
 ## Options
 
@@ -17,8 +17,8 @@ Android (verified, developer.android.com, Jan 2026): background network/process 
 
 ## Decision
 
-- Active session ⇒ Foreground Service (type dataSync) with a transfer notification(progress + pause/cancel actions). Service stops when no session is active.
-- Incoming offers are handled while the app is foregrounded or via the FGS if a session isalready running; a new incoming session from an unpaired device never starts backgroundexecution — it queues a notification and binds on user tap (approval-first posture,security-architecture.md).
+- Active session ⇒ Foreground Service (type dataSync) with a transfer notification (progress + pause/cancel actions). Service stops when no session is active.
+- Incoming offers are handled while the app is foregrounded or via the FGS if a session is already running; a new incoming session from an unpaired device never starts background execution — it queues a notification and binds on user tap (approval-first posture, security-architecture.md).
 - Paired-device auto-receive: FGS may start for the receive, still with visible notification.
 - Battery-optimization exemption (request.ignoretranslations? no — REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) is not requested; instead UX documents OEM settings guidance (../platforms/android.md).
 

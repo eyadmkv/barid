@@ -16,6 +16,6 @@ Status: living document · Legend: ✅ planned v1.0 · 🔶 planned v1.x · 🧩
 | Clipboard share | 🧩 | 🧩 | 🧩 | 🧩 | ❔ |
 | Foreground/background | FGS dataSync (ADR-010) | unrestricted | unrestricted | unrestricted | Foreground-only |
 | Hotspot orchestration | 🧩 (spike) | 🧩 (Mobile Hotspot API spike) | — | — | — |
-| Store distribution | Play (after policy review) | MSIX + winget + Inno | Flathub | App Store ⚠️ GPL check | App Store ⚠️ |
+| Store distribution | Not used — direct APK from his own site | Not used — NSIS .exe from his own site | Flathub | App Store ⚠️ GPL check | App Store ⚠️ |
 
-Notes: iOS "✅ core" means protocol participation while app foregrounded; iOS cannot host apersistent listener — receive model must be redesigned (accept-while-open), captured infuture-platforms.md. This matrix is the single source oftruth for "what works where"; update it in every PR that changes a cell.
+Notes: iOS "✅ core" means protocol participation while app foregrounded; iOS cannot host a persistent listener — receive model must be redesigned (accept-while-open), captured in future-platforms.md. This matrix is the single source of truth for "what works where"; update it in every PR that changes a cell.

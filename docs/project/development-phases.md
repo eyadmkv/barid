@@ -12,4 +12,4 @@ Related: ../ROADMAP.md · [milestones.md](milestones.md)
 | 5 Release | Signing, stores, docs site | M8 exit: public v1.0 |
 | 6 Expansion | Linux/macOS/iOS; hotspot spike; QUIC ADR | per future-platforms plan |
 
-Rules: no phase starts with open M-exit blockers from the previous one; ADRs may be supersededonly via new ADRs (adr/README.md).
+Rules: no phase starts with open M-exit blockers from the previous one; ADRs may be superseded only via new ADRs (adr/README.md).

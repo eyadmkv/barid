@@ -4,7 +4,7 @@ Status: normative · Related: ADR-005, ADR-006
 
 ## Trust states
 
-unverified → pairing → paired(trusted); transitions: Forget→unverified; Verify→trusted-verified.Trust store row: {fingerprint PK, name, state, pairedAt, autoReceiveFiles:bool=false, autoReceiveText:bool}.
+unverified → pairing → paired (trusted); transitions: Forget→unverified; Verify→trusted-verified. Trust store row: {fingerprint PK, name, state, pairedAt, autoReceiveFiles:bool=false, autoReceiveText:bool}.
 
 ## Pairing handshake (after TLS + HELLO/HELLO_ACK)
 
@@ -25,16 +25,16 @@ Rules (normative):
 - tok MUST match the QR payload; single-use; expires 5 min after exp.
 - Both sides MUST compare the in-connection fingerprint to the QR fp; mismatch → ERR 2002(possible MITM) and abort. This is the out-of-band check that defeats first-contact MITM.
 - PAIR_CHALLENGE.challenge is echoed verbatim (liveness, binds pairing to this TLS session).
-- Verification words: both UIs derive and display 6 words from the shared fingerprint pair viaHKDF(fingerprintA ‖ fingerprintB sorted, "caring-verify-words") — visual confirmation 🔶 (UXconvenience over already-pinned fingerprints; not a security requirement).
+- Verification words: both UIs derive and display 6 words from the shared fingerprint pair via HKDF(fingerprintA ‖ fingerprintB sorted, "caring-verify-words") — visual confirmation 🔶 (UX convenience over already-pinned fingerprints; not a security requirement).
 
 ## TOFU (fallback without QR)
 
-Unpaired connections surface both fingerprints + word code in a modal; explicit user confirmwrites paired state; decline closes the session with ERR 2003.
+Unpaired connections surface both fingerprints + word code in a modal; explicit user confirm writes paired state; decline closes the session with ERR 2003.
 
 ## Authentication on ordinary sessions
 
-Paired peers: listener requires fingerprint == pin (else 2001). Unpaired peers: approval gate(never silent). There are no passwords, accounts, or tokens beyond the pairing token.
+Paired peers: listener requires fingerprint == pin (else 2001). Unpaired peers: approval gate (never silent). There are no passwords, accounts, or tokens beyond the pairing token.
 
 ## Revocation & re-pairing
 
-Forget removes the row; the next contact is unverified again. If a device's key changes (reinstall),its fingerprint changes → old row mismatches → 2001 + "device identity changed" flow(security-architecture.md T3).
+Forget removes the row; the next contact is unverified again. If a device's key changes (reinstall), its fingerprint changes → old row mismatches → 2001 + "device identity changed" flow (security-architecture.md T3).

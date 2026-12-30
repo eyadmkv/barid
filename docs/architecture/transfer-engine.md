@@ -4,7 +4,7 @@ Status: Accepted · Related: ADR-007..009 · [../protocol/file-transfer-specific
 
 ## Responsibilities
 
-Session lifecycle, offer/approval orchestration, chunk pipelines, hashing, resume state,queueing, event emission, history writes. Entirely inside the Rust core.
+Session lifecycle, offer/approval orchestration, chunk pipelines, hashing, resume state, queueing, event emission, history writes. Entirely inside the Rust core.
 
 ## State machine (per file; session aggregates)
 
@@ -26,7 +26,7 @@ Rejected --> [*]
 Failed --> [*]
 ```
 
-Session-level states wrap these: drafting → offering → active → paused → completing → done/failed/cancelled(full connection lifecycle in [../protocol/connection-lifecycle.md](../protocol/connection-lifecycle.md)).
+Session-level states wrap these: drafting → offering → active → paused → completing → done/failed/cancelled (full connection lifecycle in [../protocol/connection-lifecycle.md](../protocol/connection-lifecycle.md)).
 
 ## Queue model
 
@@ -39,7 +39,7 @@ Session-level states wrap these: drafting → offering → active → paused →
 
 ## Resume machinery
 
-Sender-side: history entry keeps manifest hash → source paths; re-offer reconstructs manifest andqueries receiver offsets (ADR-009).Receiver-side: .cpart + state row per file (bitmap of received chunks); completion = finalchunk + whole-file hash pass → atomic rename → history write.
+Sender-side: history entry keeps manifest hash → source paths; re-offer reconstructs manifest and queries receiver offsets (ADR-009). Receiver-side: .cpart + state row per file (bitmap of received chunks); completion = final chunk + whole-file hash pass → atomic rename → history write.
 
 ## Cancellation & cleanup
 
@@ -48,4 +48,4 @@ Sender-side: history entry keeps manifest hash → source paths; re-offer recons
 
 ## Event contract to UI
 
-SessionEvent(s) and TransferEvent(fileId, bytesDone, bytesTotal, speedEma) emitted onprogress ticks (≤ 4 Hz) — UI renders; engine never blocks on UI.
+SessionEvent(s) and TransferEvent(fileId, bytesDone, bytesTotal, speedEma) emitted on progress ticks (≤ 4 Hz) — UI renders; engine never blocks on UI.

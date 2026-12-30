@@ -1,10 +1,10 @@
 # ADR-002: Cross-platform core strategy — shared Rust core, native UIs
 
-Status: Accepted · Date: January 2026
+Status: Accepted · Date: January 2026 · Revised 30 December 2026: one UniFFI surface for both platforms (DECISIONS.md)
 
 ## Context
 
-Platforms: Android (Kotlin) + Windows now; Linux/macOS/iOS later. The protocol must beplatform-independent and independently implementable; the UI must feel native. Sharing a UIframework for code-reuse was explicitly not a goal; sharing logic without shipping web techwas.
+Platforms: Android (Kotlin) + Windows now; Linux/macOS/iOS later. The protocol must be platform-independent and independently implementable; the UI must feel native. Sharing a UI framework for code-reuse was explicitly not a goal; sharing logic without shipping web tech was.
 
 ## Requirements
 
@@ -16,7 +16,7 @@ Platforms: Android (Kotlin) + Windows now; Linux/macOS/iOS later. The protocol m
 
 | Option | Logic sharing | Nativeness | Team skill fit | Risks |
 | --- | --- | --- | --- | --- |
-| Rust core + native UIs (UniFFI/C-ABI) | Full | Full | Needs Rust skills | FFI complexity, async bridging |
+| Rust core + native UIs (UniFFI) | Full | Full | Needs Rust skills | FFI complexity, async bridging |
 | Kotlin Multiplatform core | Full (JVM/native) | Full | High for Android | Windows/.NET interop awkward; Kotlin/Native TLS/sockets less mature than Rust ecosystem |
 | Per-platform duplicates (Kotlin + C#), shared spec only | Spec only | Full | Highest | Divergence risk; double security audits; protocol bugs fixed twice |
 | Compose Multiplatform UI | Full | Medium (non-native on Windows) | High | Violates native-feel goal on Windows |
@@ -25,7 +25,7 @@ Platforms: Android (Kotlin) + Windows now; Linux/macOS/iOS later. The protocol m
 
 ## Decision
 
-Rust core (tokio async runtime, rustls TLS, SQLite via rusqlite) exposed throughUniFFI to Kotlin and a C ABI to .NET. UIs are native per platform(ADR-001). The wire protocol is also specified independently sothird parties can implement clients in any language(../protocol/protocol-specification.md) — the core isan implementation of the spec, not the definition of it.
+Rust core (tokio async runtime, rustls TLS, SQLite via rusqlite) exposed through UniFFI to Kotlin and to C#. UIs are native per platform (ADR-001). The wire protocol is also specified independently so third parties can implement clients in any language (../protocol/protocol-specification.md) — the core is an implementation of the spec, not the definition of it.
 
 ## Consequences
 

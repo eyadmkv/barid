@@ -14,7 +14,7 @@ Each screen lists purpose, content, actions, and all states (loading/empty/error
 
 ## S3 Session detail (transfer)
 
-- Header: peer + direction; aggregate progress, speed, ETA; per-file list with per-file states(queued · transferring · paused · verified · failed_hash · failed_network · cancelled).
+- Header: peer + direction; aggregate progress, speed, ETA; per-file list with per-file states (queued · transferring · paused · verified · failed_hash · failed_network · cancelled).
 - Actions: Pause/Resume, Cancel (confirm), Retry failed, "Save log" 🔶.
 - States: as above + reconnecting (animated, honest: "reconnecting, resumable").
 

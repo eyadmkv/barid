@@ -4,7 +4,7 @@ Status: Accepted · Date: January 2026
 
 ## Context
 
-Transfers run device-to-device on Wi-Fi/LAN, including phone-hotspot networks. Candidatetransports: TCP, QUIC (UDP), HTTP/1.1+TLS (LocalSend-style), WebSocket+TLS.
+Transfers run device-to-device on Wi-Fi/LAN, including phone-hotspot networks. Candidate transports: TCP, QUIC (UDP), HTTP/1.1+TLS (LocalSend-style), WebSocket+TLS.
 
 ## Requirements
 
@@ -23,11 +23,11 @@ Transfers run device-to-device on Wi-Fi/LAN, including phone-hotspot networks. C
 | Throughput on LAN | Excellent single-stream; N connections scale | Excellent | Excellent | Good |
 | 0-RTT resumption benefit on LAN | Marginal | Marginal | — | — |
 
-QUIC's headline wins (0-RTT, no HoL blocking, connection migration) target lossy internetpaths, not LANs; while UDP reachability is genuinely worse on hotspot/AP-isolated networks —the exact environments we must serve (verified concern in hotspot literature and LocalSend'sTCP choice as prior art). QUIC also drags in NDK/MsQuic platform variance.
+QUIC's headline wins (0-RTT, no HoL blocking, connection migration) target lossy internet paths, not LANs; while UDP reachability is genuinely worse on hotspot/AP-isolated networks — the exact environments we must serve (verified concern in hotspot literature and LocalSend's TCP choice as prior art). QUIC also drags in NDK/MsQuic platform variance.
 
 ## Decision
 
-TLS 1.3 over TCP (rustls in core; blocking-free tokio streams), framed permessage-formats.md. Throughput scaling uses parallelchunk pipelines on one connection + optional second connection (capability-negotiated), not aprotocol change. QUIC is deferred: the CTP version byte and capability flags reserve room(transport: quic) so a future ADR can add QUIC without breaking v1 peers.
+TLS 1.3 over TCP (rustls in core; blocking-free tokio streams), framed per message-formats.md. Throughput scaling uses parallel chunk pipelines on one connection + optional second connection (capability-negotiated), not a protocol change. QUIC is deferred: the CTP version byte and capability flags reserve room (transport: quic) so a future ADR can add QUIC without breaking v1 peers.
 
 ## Consequences
 

@@ -4,7 +4,7 @@ Status: Accepted · Date: January 2026
 
 ## Context
 
-Devices must find each other with zero configuration on: normal Wi-Fi LANs, phone-hotspotnetworks, and networks with client isolation (AP isolation) that block peer-to-peer multicast.Verified platform facts: Android exposes NsdManager (system mDNS; on API 33+ requiresNEARBY_WIFI_DEVICES, not location); Windows offers Windows.Networking.ServiceDiscovery.Dnssd(WinRT) usable from desktop apps; raw multicast sockets on Android need MulticastLock.
+Devices must find each other with zero configuration on: normal Wi-Fi LANs, phone-hotspot networks, and networks with client isolation (AP isolation) that block peer-to-peer multicast. Verified platform facts: Android exposes NsdManager (system mDNS; on API 33+ requires NEARBY_WIFI_DEVICES, not location); Windows offers Windows.Networking.ServiceDiscovery.Dnssd (WinRT) usable from desktop apps; raw multicast sockets on Android need MulticastLock.
 
 ## Options
 
@@ -20,7 +20,7 @@ Devices must find each other with zero configuration on: normal Wi-Fi LANs, phon
 Layered discovery, tried in order — each layer independently switchable:
 
 - mDNS/DNS-SD, service _caring._tcp.local., TXT: v, fingerprint, name, dev, port (discovery-specification.md). Android: NsdManager; Windows: Dnssd API (Zeroconf NuGet as fallback shim).
-- UDP broadcast probe (port 52526/UDP, same payload schema as mDNS TXT) for networks where mDNS is filtered — opt-in toggle, default on.
+- UDP broadcast probe (port 47823/UDP, the fixed discovery port; same payload schema as mDNS TXT) for networks where mDNS is filtered — opt-in toggle, default on.
 - QR direct-connect + manual IP entry — never fails; QR payload also bootstraps pairing (ADR-005).
 
 ## Consequences

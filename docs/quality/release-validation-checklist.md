@@ -7,8 +7,8 @@ Run per release candidate, per platform. Sources: every quality doc above.
 - Conformance vectors CTP/1.x pass on both platforms ([protocol-compatibility-testing.md](protocol-compatibility-testing.md))
 - 24 h fuzz clean on parsers ([security-testing.md](security-testing.md))
 - TLS audit clean; TLS 1.3-only verified
-- Egress audit: zero non-LAN traffic (AC-S4)
-- Approval-before-bybes trace assertions pass (AC-T7) (typo fixed in review: approval-before-bytes)
+- Egress audit: zero non-LAN traffic other than the update-manifest fetch (AC-S4)
+- Approval-before-bytes trace assertions pass (AC-T7)
 - MITM/replay/traversal sims pass (AC-S1..S3)
 - Dependency audit clean
 

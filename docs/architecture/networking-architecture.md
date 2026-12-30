@@ -15,7 +15,7 @@ Status: Accepted · Related: ADR-003, ADR-004 · [../protocol/connection-lifecyc
 
 ## Connection topology
 
-- Listener: every device runs a TLS listener on TCP 52525 whenever the app is "available".
+- Listener: every device runs a TLS listener whenever the app is "available"; the listener port varies per run and is advertised through discovery, whose own port is fixed at UDP 47823 (DECISIONS.md).
 - Sender role: dials receiver; performs handshake; drives session.
 - Symmetry: both devices can be sender and receiver simultaneously (independent sessions; no shared state between sessions).
 - Concurrency: one TCP connection per session; intra-session pipeline = up to 4 in-flight chunk frames (flow-controlled by receiver PROGRESS_ACK window); a second parallel connection is a negotiated capability (multiConn) for throughput on fast links.

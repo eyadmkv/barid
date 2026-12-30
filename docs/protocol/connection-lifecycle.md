@@ -22,7 +22,7 @@ Aborted --> Closed
 Closed --> [*]
 ```
 
-Timeouts (normative): TCP connect 5 s; TLS 10 s; HELLO 10 s; OFFER_ACK ≤ 120 s (user approval);between-chunk idle 30 s → sender may send PING{ts} → PONG within 10 s, else treat as dead.All timeouts are engine config, not UI concerns.
+Timeouts (normative): TCP connect 5 s; TLS 10 s; HELLO 10 s; OFFER_ACK ≤ 120 s (user approval); between-chunk idle 30 s → sender may send PING{ts} → PONG within 10 s, else treat as dead. All timeouts are engine config, not UI concerns.
 
 ## Session state machine (sender view)
 
@@ -34,7 +34,7 @@ drafting → offering → active → paused → completing → done | failed | c
 
 ## Receiver view
 
-Mirrors: idle → offer-pending(user approval) → receiving → paused → verifying → done | failed.Receiver MUST NOT accept DATA while offer-pending (test AC-T7).
+Mirrors: idle → offer-pending (user approval) → receiving → paused → verifying → done | failed. Receiver MUST NOT accept DATA while offer-pending (test AC-T7).
 
 ## Close semantics
 

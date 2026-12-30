@@ -29,4 +29,13 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    // The golden vectors live in spike/wire and are read by both the Rust tests and
+    // these JVM tests, so the two encoders cannot drift apart unnoticed.
+    sourceSets["test"].resources.srcDir("../../wire")
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

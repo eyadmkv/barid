@@ -1,0 +1,143 @@
+package com.barid.spike
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
+
+/**
+ * The cross-implementation check: this Kotlin client, using the same Wire code the
+ * phone runs, talks to the real Rust receiver over a socket. CI sets BARID_RECEIVER
+ * to the built binary; without it the test is skipped so a plain local run still works.
+ */
+class WireInteropTest {
+
+    @Test
+    fun theKotlinClientAndTheRustReceiverAgree() {
+        val binary = System.getenv("BARID_RECEIVER")
+        assumeTrue("BARID_RECEIVER is not set: no receiver to test against", !binary.isNullOrBlank())
+        val exe = File(binary!!)
+        assertTrue("receiver not found at $binary", exe.isFile)
+
+        val work = File(System.getProperty("java.io.tmpdir"), "barid-interop-" + System.nanoTime())
+        work.mkdirs()
+        val process = ProcessBuilder(exe.absolutePath, "--no-mdns")
+            .directory(work)
+            .redirectErrorStream(true)
+            .start()
+
+        try {
+            val port = readPort(process)
+            val size = 2L * 1024 * 1024
+            val source = File(work, "barid-send.bin")
+            val sha = writeFile(source, size)
+
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress("127.0.0.1", port), 10_000)
+                socket.soTimeout = 60_000
+                socket.tcpNoDelay = true
+                val out = BufferedOutputStream(socket.getOutputStream(), Wire.CHUNK_SIZE)
+                val input = BufferedInputStream(socket.getInputStream(), Wire.CHUNK_SIZE)
+                val session = ByteArray(16) { it.toByte() }
+
+                val manifest = JSONObject()
+                    .put("name", source.name)
+                    .put("size", source.length())
+                    .put("sha256", sha)
+                    .toString()
+                    .toByteArray(Charsets.UTF_8)
+                Wire.writeFrame(out, session, Wire.FILE_INDEX_MANIFEST, Wire.INDEX_INITIATOR_FILE, manifest)
+                val buffer = ByteArray(Wire.CHUNK_SIZE)
+                var index = 0
+                FileInputStream(source).use { fileIn ->
+                    while (true) {
+                        var offset = 0
+                        while (offset < buffer.size) {
+                            val read = fileIn.read(buffer, offset, buffer.size - offset)
+                            if (read < 0) break
+                            offset += read
+                        }
+                        if (offset <= 0) break
+                        val chunk = if (offset == buffer.size) buffer else buffer.copyOf(offset)
+                        Wire.writeFrame(out, session, Wire.INDEX_INITIATOR_FILE, index, chunk)
+                        index++
+                    }
+                }
+                out.flush()
+
+                val receipt = Wire.readFrame(input)
+                assertEquals(Wire.FILE_INDEX_RECEIPT, receipt.fileIndex)
+                val receiptJson = JSONObject(String(receipt.payload, Charsets.UTF_8))
+                assertTrue("the receiver rejected the file", receiptJson.getBoolean("ok"))
+                assertEquals("the receiver hashed different bytes", sha, receiptJson.getString("sha256"))
+
+                val replyManifest = Wire.readFrame(input)
+                assertEquals(Wire.FILE_INDEX_MANIFEST, replyManifest.fileIndex)
+                assertEquals(Wire.INDEX_RESPONDER_FILE, replyManifest.chunkIndex)
+                val reply = JSONObject(String(replyManifest.payload, Charsets.UTF_8))
+                val replySize = reply.getLong("size")
+                val digest = MessageDigest.getInstance("SHA-256")
+                var written = 0L
+                var expectedIndex = 0
+                while (written < replySize) {
+                    val frame = Wire.readFrame(input)
+                    assertEquals(Wire.INDEX_RESPONDER_FILE, frame.fileIndex)
+                    assertEquals(expectedIndex, frame.chunkIndex)
+                    digest.update(frame.payload)
+                    written += frame.payload.size
+                    expectedIndex++
+                }
+                assertEquals(replySize, written)
+                assertEquals(reply.getString("sha256"), Wire.hex(digest.digest()))
+            }
+        } finally {
+            process.destroy()
+            if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly()
+        }
+    }
+
+    private fun readPort(process: Process): Int {
+        val pattern = Pattern.compile("transfer\\s+port\\s+(\\d+)")
+        val deadline = System.currentTimeMillis() + 30_000
+        val reader = process.inputStream.bufferedReader()
+        while (System.currentTimeMillis() < deadline) {
+            val line = reader.readLine() ?: break
+            val match = pattern.matcher(line)
+            if (match.find()) return match.group(1).toInt()
+        }
+        throw IllegalStateException("the receiver never printed its port")
+    }
+
+    private fun writeFile(target: File, size: Long): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        var state = 0x2545F4914F6CDD1DL
+        val buffer = ByteArray(Wire.CHUNK_SIZE)
+        var written = 0L
+        FileOutputStream(target).use { out ->
+            while (written < size) {
+                val n = minOf(buffer.size.toLong(), size - written).toInt()
+                for (i in 0 until n) {
+                    state = state xor (state shl 13)
+                    state = state xor (state ushr 7)
+                    state = state xor (state shl 17)
+                    buffer[i] = (state and 0xff).toByte()
+                }
+                digest.update(buffer, 0, n)
+                out.write(buffer, 0, n)
+                written += n
+            }
+        }
+        return Wire.hex(digest.digest())
+    }
+}

@@ -165,9 +165,15 @@ fn receive_file(r: &mut impl Read, out_dir: &Path) -> io::Result<Received> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "manifest has no sha256"))?
         .to_ascii_lowercase();
 
+    println!("manifest  name={name} size={size} bytes sha256={expected_sha}");
+
     fs::create_dir_all(out_dir)?;
     let path = out_dir.join(&name);
     let mut file = File::create(&path)?;
+
+    let started = SystemTime::now();
+    let step = (size / 10).max(1);
+    let mut next_report = step;
 
     let mut hasher = Sha256::new();
     let mut written: u64 = 0;
@@ -200,6 +206,25 @@ fn receive_file(r: &mut impl Read, out_dir: &Path) -> io::Result<Received> {
         file.write_all(&frame.payload)?;
         written += frame.payload.len() as u64;
         expected_chunk += 1;
+
+        if written >= next_report || written == size {
+            let elapsed = started.elapsed().map(|d| d.as_secs_f64()).unwrap_or(0.0);
+            let rate = if elapsed > 0.0 {
+                written as f64 / (1024.0 * 1024.0) / elapsed
+            } else {
+                0.0
+            };
+            println!(
+                "  receiving {:>3}%  {} of {}  ({:.1} MiB/s)",
+                written * 100 / size.max(1),
+                human_size(written),
+                human_size(size),
+                rate
+            );
+            while next_report <= written && next_report < size {
+                next_report += step;
+            }
+        }
     }
 
     file.flush()?;
@@ -337,13 +362,8 @@ fn handle_connection(stream: TcpStream, out_dir: &Path) -> Result<(), Box<dyn st
     Ok(())
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let listener = TcpListener::bind(("0.0.0.0", 0))?;
-    let transfer_port = listener.local_addr()?.port();
-
-    let out_dir = env::current_dir()?.join("barid-received");
-
-    let mdns = ServiceDaemon::new()?;
+fn advertise(transfer_port: u16) -> Result<ServiceDaemon, Box<dyn std::error::Error>> {
+    let daemon = ServiceDaemon::new()?;
     let host = device_name();
     let instance = format!("Barid-{host}");
     let host_name = format!("{host}.local.");
@@ -364,11 +384,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         properties,
     )?
     .enable_addr_auto();
-    let fullname = service.get_fullname().to_string();
-    mdns.register(service)?;
+    println!("  advertised  {}", service.get_fullname());
+    daemon.register(service)?;
+    Ok(daemon)
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let listener = TcpListener::bind(("0.0.0.0", 0))?;
+    let transfer_port = listener.local_addr()?.port();
+
+    let out_dir = env::current_dir()?.join("barid-received");
+
+    let no_mdns = env::args().any(|arg| arg == "--no-mdns");
 
     println!("Barid spike - Windows side (unauthenticated transport proof)");
-    println!("  advertised  {fullname}");
+
+    // Kept alive for the whole run: dropping the daemon withdraws the service.
+    let _mdns = if no_mdns {
+        println!("  advertised  nothing (--no-mdns)");
+        None
+    } else {
+        Some(advertise(transfer_port)?)
+    };
     println!("  discovery   port {DISCOVERY_PORT} (mDNS SRV)");
     println!("  transfer    port {transfer_port} (advertised in TXT \"port\")");
     println!("  receiving into {}", out_dir.display());
@@ -393,6 +430,77 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The same file the Kotlin JVM tests read: if the two encoders ever disagree,
+    /// one of them fails in CI instead of on someone's network.
+    const VECTORS: &str = include_str!("../../wire/golden-vectors.json");
+
+    fn unhex(text: &str) -> Vec<u8> {
+        assert!(text.len() % 2 == 0, "odd-length hex");
+        let mut out = Vec::with_capacity(text.len() / 2);
+        let bytes = text.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            let pair = std::str::from_utf8(&bytes[i..i + 2]).unwrap();
+            out.push(u8::from_str_radix(pair, 16).expect("valid hex"));
+            i += 2;
+        }
+        out
+    }
+
+    #[test]
+    fn the_golden_vectors_are_the_format_this_code_writes() {
+        let doc: Value = serde_json::from_str(VECTORS).expect("vectors parse");
+        assert_eq!(doc["header_len"].as_u64().unwrap() as usize, HEADER_LEN);
+        assert_eq!(doc["chunk_size"].as_u64().unwrap() as usize, CHUNK_SIZE);
+        assert_eq!(
+            doc["manifest_file_index"].as_u64().unwrap(),
+            FILE_INDEX_MANIFEST as u64
+        );
+        assert_eq!(
+            doc["receipt_file_index"].as_u64().unwrap(),
+            FILE_INDEX_RECEIPT as u64
+        );
+
+        for vector in doc["vectors"].as_array().unwrap() {
+            let name = vector["name"].as_str().unwrap();
+            let mut session = [0u8; 16];
+            session.copy_from_slice(&unhex(vector["session"].as_str().unwrap()));
+            let file_index = vector["file_index"].as_u64().unwrap() as u32;
+            let chunk_index = vector["chunk_index"].as_u64().unwrap() as u32;
+            let payload = unhex(vector["payload"].as_str().unwrap());
+            let expected = unhex(vector["frame"].as_str().unwrap());
+
+            let mut encoded = Vec::new();
+            write_frame(&mut encoded, &session, file_index, chunk_index, &payload).unwrap();
+            assert_eq!(encoded, expected, "the encoder disagrees with vector \"{name}\"");
+
+            let mut cursor = &expected[..];
+            let decoded = read_frame(&mut cursor).unwrap();
+            assert_eq!(decoded.session, session, "session, vector \"{name}\"");
+            assert_eq!(decoded.file_index, file_index, "file index, vector \"{name}\"");
+            assert_eq!(decoded.chunk_index, chunk_index, "chunk index, vector \"{name}\"");
+            assert_eq!(decoded.payload, payload, "payload, vector \"{name}\"");
+        }
+    }
+
+    #[test]
+    fn a_flipped_bit_in_a_vector_is_rejected() {
+        let doc: Value = serde_json::from_str(VECTORS).expect("vectors parse");
+        let wanted = doc["corrupt"]["from_vector"].as_str().unwrap();
+        let vector = doc["vectors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"].as_str() == Some(wanted))
+            .expect("the corrupt case names a real vector");
+        let mut frame = unhex(vector["frame"].as_str().unwrap());
+        let last = frame.len() - 1;
+        frame[last] ^= 0x01;
+
+        let mut cursor = &frame[..];
+        assert!(read_frame(&mut cursor).is_err());
+    }
 
     #[test]
     fn header_is_sixty_bytes_and_round_trips() {

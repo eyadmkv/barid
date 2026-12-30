@@ -15,7 +15,6 @@ import android.widget.TextView
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
-import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -23,12 +22,11 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Barid spike, Android side.
@@ -37,6 +35,9 @@ import java.util.concurrent.Executors
  * underneath) for the _barid._tcp service type. This app does not implement mDNS
  * itself. One button sends a 100 MiB file the app generates, receives a file back
  * over the same connection, and compares both SHA-256 values.
+ *
+ * The wire format lives in Wire.kt, which has no Android dependency so the JVM
+ * tests can run it.
  */
 class MainActivity : Activity() {
 
@@ -44,19 +45,14 @@ class MainActivity : Activity() {
     private lateinit var button: Button
     private val ui = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
+    private val busy = AtomicBoolean(false)
     private var nsdManager: NsdManager? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
 
     private companion object {
         const val TAG = "BaridSpike"
         const val SERVICE_TYPE = "_barid._tcp"
-        const val HEADER_LEN = 60
-        const val CHUNK_SIZE = 512 * 1024
         const val SEND_BYTES = 100L * 1024 * 1024
-        const val FILE_INDEX_MANIFEST = -1      // 0xFFFFFFFF
-        const val FILE_INDEX_RECEIPT = -2       // 0xFFFFFFFE
-        const val INDEX_INITIATOR_FILE = 0
-        const val INDEX_RESPONDER_FILE = 1
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,13 +91,20 @@ class MainActivity : Activity() {
     }
 
     private fun start() {
+        // One transfer at a time: NsdManager can deliver the same service more than
+        // once, and two transfers would fight over the same socket and the same file.
+        if (!busy.compareAndSet(false, true)) return
         button.isEnabled = false
         setStatus(getString(R.string.searching))
         discover()
     }
 
     private fun discover() {
-        val nsd = nsdManager ?: return
+        val nsd = nsdManager
+        if (nsd == null) {
+            finishWith("NOT FOUND - this device has no NSD service")
+            return
+        }
 
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {
@@ -133,8 +136,7 @@ class MainActivity : Activity() {
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
                 discoveryListener = null
-                setStatus("NOT FOUND - discovery could not start (NSD error $errorCode)")
-                enableButton()
+                finishWith("NOT FOUND - discovery could not start (NSD error $errorCode)")
             }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
@@ -147,8 +149,7 @@ class MainActivity : Activity() {
             nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
         } catch (e: Exception) {
             discoveryListener = null
-            setStatus("NOT FOUND - discovery could not start: ${e.message}")
-            enableButton()
+            finishWith("NOT FOUND - discovery could not start: ${e.message}")
             return
         }
 
@@ -160,8 +161,7 @@ class MainActivity : Activity() {
                 } catch (e: Exception) {
                     Log.w(TAG, "stop discovery", e)
                 }
-                setStatus(getString(R.string.not_found))
-                enableButton()
+                finishWith(getString(R.string.not_found))
             }
         }, 20_000)
     }
@@ -172,8 +172,7 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION")
         nsd.resolveService(info, object : NsdManager.ResolveListener {
             override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                setStatus("NOT FOUND - found the device but could not resolve it (NSD error $errorCode)")
-                enableButton()
+                finishWith("NOT FOUND - found the device but could not resolve it (NSD error $errorCode)")
             }
 
             override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
@@ -184,46 +183,60 @@ class MainActivity : Activity() {
                     ?.toIntOrNull()
                 val port = txtPort ?: serviceInfo.port
                 if (host == null) {
-                    setStatus("NOT FOUND - the device resolved without an address")
-                    enableButton()
+                    finishWith("NOT FOUND - the device resolved without an address")
                     return
                 }
-                setStatus("found $host:$port - generating 100 MiB and sending ...")
+                Log.i(TAG, "resolved $host:$port (SRV port ${serviceInfo.port})")
+                setStatus("found $host:$port - starting")
                 worker.execute { runTransfer(host, port) }
             }
         })
     }
 
     private fun runTransfer(host: String, port: Int) {
+        var phase = "starting"
         try {
+            phase = "generating the 100 MiB file"
             val source = File(cacheDir, "barid-send.bin")
-            val (sourceSha, sourceSize) = generateFile(source)
-            setStatus("found $host:$port - sending ${mib(sourceSize)} ...")
+            val startedGenerating = System.currentTimeMillis()
+            val (sourceSha, sourceSize) = generateFile(source) { done, total ->
+                if (done == total || done % (total / 10) < Wire.CHUNK_SIZE) {
+                    progress(host, port, "generating", done, total, startedGenerating)
+                }
+            }
+            Log.i(TAG, "generated ${source.length()} bytes sha256=$sourceSha")
 
+            phase = "connecting to $host:$port"
             Socket().use { socket ->
                 socket.connect(InetSocketAddress(host, port), 10_000)
-                socket.soTimeout = 120_000
+                socket.soTimeout = 300_000
                 socket.tcpNoDelay = true
+                socket.keepAlive = true
+                Log.i(TAG, "connected to $host:$port from ${socket.localAddress}")
 
-                val out = BufferedOutputStream(socket.getOutputStream(), CHUNK_SIZE)
-                val input = BufferedInputStream(socket.getInputStream(), CHUNK_SIZE)
+                val out = BufferedOutputStream(socket.getOutputStream(), Wire.CHUNK_SIZE)
+                val input = BufferedInputStream(socket.getInputStream(), Wire.CHUNK_SIZE)
                 val session = ByteArray(16).also { SecureRandom().nextBytes(it) }
 
-                sendFile(out, session, INDEX_INITIATOR_FILE, source.name, source, sourceSha)
+                phase = "sending the manifest"
+                sendFile(out, session, Wire.INDEX_INITIATOR_FILE, source.name, source, sourceSha) { done, total, started ->
+                    progress(host, port, "sending", done, total, started)
+                }
 
-                // 1. What the Windows side says it wrote to disk.
-                val receipt = readFrame(input)
-                if (receipt.fileIndex != FILE_INDEX_RECEIPT) {
+                phase = "waiting for the receipt"
+                val receipt = Wire.readFrame(input)
+                if (receipt.fileIndex != Wire.FILE_INDEX_RECEIPT) {
                     throw IllegalStateException("expected a receipt, got file index ${receipt.fileIndex}")
                 }
                 val receiptJson = JSONObject(String(receipt.payload, Charsets.UTF_8))
                 val remoteSha = receiptJson.optString("sha256")
                 val sentOk = receiptJson.optBoolean("ok", false) &&
                     remoteSha.equals(sourceSha, ignoreCase = true)
+                Log.i(TAG, "receipt says ${receiptJson}")
 
-                // 2. The file coming back, verified against its manifest.
-                val manifest = readFrame(input)
-                if (manifest.fileIndex != FILE_INDEX_MANIFEST) {
+                phase = "waiting for the reply manifest"
+                val manifest = Wire.readFrame(input)
+                if (manifest.fileIndex != Wire.FILE_INDEX_MANIFEST) {
                     throw IllegalStateException("expected a manifest, got file index ${manifest.fileIndex}")
                 }
                 val manifestJson = JSONObject(String(manifest.payload, Charsets.UTF_8))
@@ -231,14 +244,17 @@ class MainActivity : Activity() {
                 val size = manifestJson.getLong("size")
                 val expectedSha = manifestJson.getString("sha256")
                 val target = File(cacheDir, "received-" + File(name).name)
+                Log.i(TAG, "incoming $name $size bytes sha256=$expectedSha")
 
+                phase = "receiving the file back"
                 val digest = MessageDigest.getInstance("SHA-256")
                 var written = 0L
                 var expectedIndex = 0
+                val startedReceiving = System.currentTimeMillis()
                 FileOutputStream(target).use { fileOut ->
                     while (written < size) {
-                        val frame = readFrame(input)
-                        if (frame.fileIndex != INDEX_RESPONDER_FILE) {
+                        val frame = Wire.readFrame(input)
+                        if (frame.fileIndex != Wire.INDEX_RESPONDER_FILE) {
                             throw IllegalStateException("unexpected file index ${frame.fileIndex}")
                         }
                         if (frame.chunkIndex != expectedIndex) {
@@ -248,9 +264,12 @@ class MainActivity : Activity() {
                         digest.update(frame.payload)
                         written += frame.payload.size
                         expectedIndex++
+                        if (written == size || written % (size / 10) < Wire.CHUNK_SIZE) {
+                            progress(host, port, "receiving", written, size, startedReceiving)
+                        }
                     }
                 }
-                val actualSha = hex(digest.digest())
+                val actualSha = Wire.hex(digest.digest())
                 val receivedOk = written == size && actualSha.equals(expectedSha, ignoreCase = true)
 
                 val line = buildString {
@@ -263,73 +282,12 @@ class MainActivity : Activity() {
                 }
                 Log.i(TAG, line)
                 setStatus(line)
-                enableButton()
+                finishOk()
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "transfer failed", t)
-            setStatus("FOUND but the transfer failed: ${t.javaClass.simpleName}: ${t.message}")
-            enableButton()
+            Log.e(TAG, "transfer failed while $phase", t)
+            finishWith("FOUND $host:$port - failed while $phase: ${t.javaClass.simpleName}: ${t.message}")
         }
-    }
-
-    private class Frame(val fileIndex: Int, val chunkIndex: Int, val payload: ByteArray)
-
-    private fun writeFrame(
-        out: OutputStream,
-        session: ByteArray,
-        fileIndex: Int,
-        chunkIndex: Int,
-        payload: ByteArray,
-    ) {
-        val header = ByteBuffer.allocate(HEADER_LEN).order(ByteOrder.BIG_ENDIAN)
-        header.put(session)
-        header.putInt(fileIndex)
-        header.putInt(chunkIndex)
-        header.putInt(payload.size)
-        header.put(MessageDigest.getInstance("SHA-256").digest(payload))
-        out.write(header.array())
-        out.write(payload)
-    }
-
-    private fun readFrame(input: InputStream): Frame {
-        val header = ByteArray(HEADER_LEN)
-        readFully(input, header)
-        val buffer = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
-        buffer.position(16)
-        val fileIndex = buffer.int
-        val chunkIndex = buffer.int
-        val length = buffer.int
-        if (length < 0 || length > CHUNK_SIZE) {
-            throw IllegalStateException("frame length $length is out of range")
-        }
-        val payload = ByteArray(length)
-        readFully(input, payload)
-        val expected = ByteArray(32)
-        System.arraycopy(header, 28, expected, 0, 32)
-        val actual = MessageDigest.getInstance("SHA-256").digest(payload)
-        if (!actual.contentEquals(expected)) {
-            throw IllegalStateException("chunk $chunkIndex of file $fileIndex: hash mismatch")
-        }
-        return Frame(fileIndex, chunkIndex, payload)
-    }
-
-    private fun readFully(input: InputStream, target: ByteArray) {
-        var offset = 0
-        while (offset < target.size) {
-            val read = input.read(target, offset, target.size - offset)
-            if (read < 0) throw EOFException("connection closed after $offset of ${target.size} bytes")
-            offset += read
-        }
-    }
-
-    private fun readUpTo(input: InputStream, buffer: ByteArray): Int {
-        var offset = 0
-        while (offset < buffer.size) {
-            val read = input.read(buffer, offset, buffer.size - offset)
-            if (read < 0) break
-            offset += read
-        }
-        return offset
     }
 
     private fun sendFile(
@@ -339,6 +297,7 @@ class MainActivity : Activity() {
         name: String,
         source: File,
         sha: String,
+        onProgress: (Long, Long, Long) -> Unit,
     ) {
         val manifest = JSONObject()
             .put("name", name)
@@ -346,27 +305,40 @@ class MainActivity : Activity() {
             .put("sha256", sha)
             .toString()
             .toByteArray(Charsets.UTF_8)
-        writeFrame(out, session, FILE_INDEX_MANIFEST, fileIndex, manifest)
+        Wire.writeFrame(out, session, Wire.FILE_INDEX_MANIFEST, fileIndex, manifest)
+        out.flush()
 
-        val buffer = ByteArray(CHUNK_SIZE)
+        val total = source.length()
+        val buffer = ByteArray(Wire.CHUNK_SIZE)
+        val started = System.currentTimeMillis()
+        var sent = 0L
         var index = 0
         FileInputStream(source).use { fileInput ->
             while (true) {
-                val read = readUpTo(fileInput, buffer)
-                if (read <= 0) break
-                val chunk = if (read == buffer.size) buffer else buffer.copyOf(read)
-                writeFrame(out, session, fileIndex, index, chunk)
+                var offset = 0
+                while (offset < buffer.size) {
+                    val read = fileInput.read(buffer, offset, buffer.size - offset)
+                    if (read < 0) break
+                    offset += read
+                }
+                if (offset <= 0) break
+                val chunk = if (offset == buffer.size) buffer else buffer.copyOf(offset)
+                Wire.writeFrame(out, session, fileIndex, index, chunk)
+                sent += offset
                 index++
+                if (sent == total || sent % (total / 10) < Wire.CHUNK_SIZE) {
+                    onProgress(sent, total, started)
+                }
             }
         }
         out.flush()
     }
 
     /** Writes SEND_BYTES of generated data and returns (sha256 hex, byte count). */
-    private fun generateFile(target: File): Pair<String, Long> {
+    private fun generateFile(target: File, onProgress: (Long, Long) -> Unit): Pair<String, Long> {
         val digest = MessageDigest.getInstance("SHA-256")
         var state = 0x2545F4914F6CDD1DL
-        val buffer = ByteArray(CHUNK_SIZE)
+        val buffer = ByteArray(Wire.CHUNK_SIZE)
         var written = 0L
         FileOutputStream(target).use { out ->
             while (written < SEND_BYTES) {
@@ -380,15 +352,23 @@ class MainActivity : Activity() {
                 digest.update(buffer, 0, n)
                 out.write(buffer, 0, n)
                 written += n
+                onProgress(written, SEND_BYTES)
             }
         }
-        return hex(digest.digest()) to written
+        return Wire.hex(digest.digest()) to written
     }
 
-    private fun hex(bytes: ByteArray): String {
-        val out = StringBuilder(bytes.size * 2)
-        for (byte in bytes) out.append(String.format(Locale.US, "%02x", byte))
-        return out.toString()
+    private fun progress(host: String, port: Int, label: String, done: Long, total: Long, startedAt: Long) {
+        val percent = if (total > 0) done * 100 / total else 0
+        val seconds = (System.currentTimeMillis() - startedAt) / 1000.0
+        val rate = if (seconds > 0.2) done / (1024.0 * 1024.0) / seconds else 0.0
+        setStatus(
+            String.format(
+                Locale.US,
+                "FOUND %s:%d - %s %d%% (%s of %s, %.1f MiB/s)",
+                host, port, label, percent, mib(done), mib(total), rate,
+            )
+        )
     }
 
     private fun mib(bytes: Long): String =
@@ -398,7 +378,13 @@ class MainActivity : Activity() {
         ui.post { status.text = text }
     }
 
-    private fun enableButton() {
+    private fun finishWith(text: String) {
+        setStatus(text)
+        finishOk()
+    }
+
+    private fun finishOk() {
+        busy.set(false)
         ui.post { button.isEnabled = true }
     }
 }

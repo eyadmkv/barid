@@ -87,6 +87,20 @@ Rules:
 
 The initiator picks 16 bytes at random. Every frame in both directions carries it, and the responder echoes it rather than choosing its own, so one connection is one session in both directions. The receiver does not currently reject a frame whose session id differs from the manifest's; the real protocol must.
 
+## Golden vectors, and the cross-implementation test
+
+`spike/wire/golden-vectors.json` holds a small set of fixed frames in hex: a data chunk, a manifest, a receipt, an empty payload, and a corrupt case. Both test suites read that one file. The Rust tests (`cargo test` in `spike/windows`) assert that the encoder produces exactly those bytes and that the decoder returns exactly those fields. The Kotlin tests (`gradle test` in `spike/android`) assert the same through the code the phone runs, on the JVM, with no device.
+
+The vectors pin the header and the payload bytes, not the JSON field order inside a manifest: both sides parse JSON, and key order is not significant.
+
+`spike/android/app/src/test/java/com/barid/spike/WireInteropTest.kt` goes further: it starts the real Rust receiver, connects to it using the phone's own wire code, sends 2 MiB and checks the receipt and the reply. CI runs it in the `Cross-implementation check` job, which builds the Rust binary and points the JVM test at it through `BARID_RECEIVER`. Locally it is skipped when that variable is unset. Two implementations that disagree now fail in CI instead of on someone's network.
+
+## What the first hardware run showed
+
+The first run on real hardware found the device and opened the TCP connection, then failed at the first exchange on both sides. The two encoders were then compared directly: the Kotlin wire code, run on a JVM, completes a 100 MiB transfer against the Rust receiver, and both sides produce the same bytes for every frame in the vector file. So the frame format was not what failed there.
+
+What changed as a result: every phase of the transfer now prints, on both sides, with bytes, percentage and rate, and a failure names the phase it happened in ("failed while sending the 87th chunk"), so the next run on hardware says where it stops rather than only that it stopped. The transfer is also single-flight, so a duplicate NSD resolution cannot start a second transfer over the same file.
+
 ## What the spike deliberately does not have
 
 No TLS, no pairing, no authentication, no encryption, no resume, no multiple files, no folders, no text or link transfer, no progress UI, no retries, no cancellation, no compression, no versioning beyond the `v` TXT record. Every one of those is in the planning documents and none of them is proven by this code.
@@ -96,9 +110,10 @@ No TLS, no pairing, no authentication, no encryption, no resume, no multiple fil
 Both halves build in CI, because neither can be built in the development sandbox:
 
 - Windows binary: `.github/workflows/spike.yml`, `windows-latest` runner, `cargo test --release` then `cargo build --release`, artifact `barid-spike-windows`.
-- Android APK: same workflow, `ubuntu-latest` runner with the preinstalled Android SDK, `gradle assembleDebug`, artifact `barid-spike-android`. Debug-signed by the standard debug keystore, so it installs with no keystore work.
+- Android APK: same workflow, `ubuntu-latest` runner with the preinstalled Android SDK, `gradle test` then `gradle assembleDebug`, artifact `barid-spike-android`. Debug-signed with the standard debug keystore, so it installs with no keystore work.
+- Cross-implementation check: `ubuntu-latest`, the Rust binary built and then driven by the Kotlin wire code over loopback.
 
-To try it: install the APK, run `barid-spike.exe` from a terminal on the Windows machine, and press the button in the app. Both devices must be on the same network, and the network must pass multicast between them — many guest Wi-Fi networks do not, which is a discovery failure and not a code failure. If Windows asks whether to allow the app through the firewall, allow it on private networks; the listener port is chosen at run time, so a port-scoped rule cannot be relied on ([DECISIONS.md](../DECISIONS.md)).
+To try it: install the APK, run `barid-spike.exe` from a terminal on the Windows machine, and press the button in the app. Both sides print progress while it runs: the console shows the manifest as soon as it arrives and then bytes, percentage and rate every tenth of the file, and the phone shows the same in its one line. Both devices must be on the same network, and the network must pass multicast between them — many guest Wi-Fi networks do not, which is a discovery failure and not a code failure. If Windows asks whether to allow the app through the firewall, allow it on private networks; the listener port is chosen at run time, so a port-scoped rule cannot be relied on ([DECISIONS.md](../DECISIONS.md)).
 
 ## Constraint for the real installer
 

@@ -63,6 +63,9 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: JVM wire tests
+        run: gradle --no-daemon test
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
@@ -72,3 +75,33 @@ jobs:
           name: barid-spike-android
           path: spike/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  cross-check:
+    name: Cross-implementation check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the receiver
+        working-directory: spike/windows
+        run: cargo build --release
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Kotlin client against the real Rust receiver
+        working-directory: spike/android
+        env:
+          BARID_RECEIVER: ${{ github.workspace }}/spike/windows/target/release/barid-spike
+        run: gradle --no-daemon test

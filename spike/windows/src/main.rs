@@ -640,28 +640,78 @@ fn handle_connection(stream: TcpStream, out_dir: &Path) -> Result<(), Box<dyn st
     )?;
 
     // Send one file back over the same connection, so both directions are proven.
+    // The phone acknowledges it with the same receipt frame its own file gets, so a
+    // hash failure here is retried inside this run instead of at the next one. The
+    // retry is a bounded two-pass loop around the whole file, never inside the chunk
+    // loop, so it cannot spin.
     let return_name = "barid-return.bin";
     let data = filler(RETURN_FILE_BYTES, 0x5eed_1234_abcd_0001);
-    let (return_sha, return_offset) = send_file(
-        &mut writer,
-        &mut reader,
-        &received.session,
-        INDEX_RESPONDER_FILE,
-        return_name,
-        &data,
-    )?;
-    println!(
-        "sent      name={} size={} bytes ({}) sha256={}{}",
-        return_name,
-        data.len(),
-        human_size(data.len() as u64),
-        return_sha,
-        if return_offset > 0 {
-            format!(" (resumed from {})", human_size(return_offset))
-        } else {
-            String::new()
+    for attempt in 1..=2u8 {
+        let (return_sha, return_offset) = send_file(
+            &mut writer,
+            &mut reader,
+            &received.session,
+            INDEX_RESPONDER_FILE,
+            return_name,
+            &data,
+        )?;
+        println!(
+            "sent      name={} size={} bytes ({}) sha256={}{}{}",
+            return_name,
+            data.len(),
+            human_size(data.len() as u64),
+            return_sha,
+            if return_offset > 0 {
+                format!(" (resumed from {})", human_size(return_offset))
+            } else {
+                String::new()
+            },
+            if attempt > 1 { " (retry)" } else { "" }
+        );
+        writer.flush()?;
+
+        // The phone's receipt for the reply file. A build from before this frame
+        // exists says nothing, which is not an error: the bytes went either way.
+        let verdict = match read_frame(&mut reader) {
+            Ok(frame) if frame.file_index == FILE_INDEX_RECEIPT => {
+                let json: Value = serde_json::from_slice(&frame.payload).unwrap_or(Value::Null);
+                let ok = json["ok"].as_bool().unwrap_or(false)
+                    && json["sha256"]
+                        .as_str()
+                        .map(|sha| sha.eq_ignore_ascii_case(&return_sha))
+                        .unwrap_or(false);
+                Some(ok)
+            }
+            Ok(other) => {
+                println!(
+                    "          expected a receipt for the reply file, got file index {}",
+                    other.file_index
+                );
+                None
+            }
+            Err(error) => {
+                println!(
+                    "          no receipt for the reply file ({error}); the phone's build predates it"
+                );
+                None
+            }
+        };
+
+        match verdict {
+            Some(true) => {
+                println!("          the phone confirms the reply file");
+                break;
+            }
+            Some(false) if attempt == 1 => {
+                println!("          the phone rejected the reply file, sending it again once");
+            }
+            Some(false) => {
+                println!("          the phone rejected the reply file twice; it starts over next time");
+                break;
+            }
+            None => break,
         }
-    );
+    }
 
     writer.flush()?;
     Ok(())
@@ -1014,6 +1064,108 @@ mod tests {
             identity_for(Some(sha), "same.bin", 100),
             identity_for(Some(sha), "same.bin", 101)
         );
+    }
+
+    #[test]
+    fn a_rejected_reply_file_is_sent_again_in_the_same_run() {
+        let dir = scratch("reply-retry");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_dir = dir.clone();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            handle_connection(stream, &server_dir).map_err(|error| error.to_string())
+        });
+
+        let mut client = TcpStream::connect(addr).unwrap();
+        let session = [9u8; 16];
+        let payload = deterministic(CHUNK_SIZE + 17, 0x77);
+        let sha = hex(&Sha256::digest(&payload));
+
+        // The phone's own file, with the resume question first.
+        write_frame(
+            &mut client,
+            &session,
+            FILE_INDEX_RESUME,
+            0,
+            &serde_json::to_vec(&json!({"sha256": sha, "size": payload.len(), "name": "phone.bin"}))
+                .unwrap(),
+        )
+        .unwrap();
+        let answer = read_frame(&mut client).unwrap();
+        assert_eq!(answer.file_index, FILE_INDEX_RESUME);
+        write_frame(
+            &mut client,
+            &session,
+            FILE_INDEX_MANIFEST,
+            0,
+            &serde_json::to_vec(&json!({
+                "name": "phone.bin",
+                "size": payload.len(),
+                "sha256": sha,
+                "offset": 0,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        for (index, chunk) in payload.chunks(CHUNK_SIZE).enumerate() {
+            write_frame(&mut client, &session, INDEX_INITIATOR_FILE, index as u32, chunk).unwrap();
+        }
+        let receipt = read_frame(&mut client).unwrap();
+        assert_eq!(receipt.file_index, FILE_INDEX_RECEIPT);
+        let receipt_json: Value = serde_json::from_slice(&receipt.payload).unwrap();
+        assert_eq!(receipt_json["ok"], json!(true));
+
+        // The reply file: reject the first pass on purpose, accept the second.
+        let mut pass = 0;
+        loop {
+            let query = read_frame(&mut client).unwrap();
+            assert_eq!(query.file_index, FILE_INDEX_RESUME, "expected the reply resume query");
+            write_frame(
+                &mut client,
+                &session,
+                FILE_INDEX_RESUME,
+                INDEX_RESPONDER_FILE,
+                &serde_json::to_vec(&json!({"offset": 0u64})).unwrap(),
+            )
+            .unwrap();
+            let manifest = read_frame(&mut client).unwrap();
+            assert_eq!(manifest.file_index, FILE_INDEX_MANIFEST);
+            let manifest_json: Value = serde_json::from_slice(&manifest.payload).unwrap();
+            let size = manifest_json["size"].as_u64().unwrap();
+            let mut got = 0u64;
+            while got < size {
+                let frame = read_frame(&mut client).unwrap();
+                assert_eq!(frame.file_index, INDEX_RESPONDER_FILE);
+                got += frame.payload.len() as u64;
+            }
+            pass += 1;
+            let ok = pass == 2;
+            write_frame(
+                &mut client,
+                &session,
+                FILE_INDEX_RECEIPT,
+                INDEX_RESPONDER_FILE,
+                &serde_json::to_vec(&json!({
+                    "ok": ok,
+                    "size": size,
+                    "sha256": manifest_json["sha256"],
+                    "resumed_from": 0,
+                    "restart": !ok,
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+            client.flush().unwrap();
+            if ok {
+                break;
+            }
+        }
+        assert_eq!(pass, 2, "a rejected reply file must be sent again in the same run");
+        drop(client);
+        let outcome = server.join().unwrap();
+        assert!(outcome.is_ok(), "the receiver failed: {:?}", outcome.err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

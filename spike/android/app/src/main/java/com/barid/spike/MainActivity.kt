@@ -314,88 +314,140 @@ class MainActivity : Activity() {
                         throw IllegalStateException("the other side rejected the file twice")
                     }
 
-                    phase = "waiting for the reply manifest"
-                    var next = Wire.readFrame(input)
-                    // The other side may ask us the same question before it sends.
-                    if (next.fileIndex == Wire.FILE_INDEX_RESUME) {
-                        val asked = JSONObject(String(next.payload, Charsets.UTF_8))
-                        val askedName = asked.optString("name")
-                        val askedSize = asked.optLong("size", 0L)
-                        val askedSha = asked.optString("sha256")
-                        val askedIdentity = identityFor(askedSha, askedName, askedSize)
-                        val held = partialOffset(askedIdentity).coerceAtMost(askedSize)
+                    // The reply file gets the same treatment as our own: a receipt,
+                    // and one in-run retry if its hash does not match, so a bad reply
+                    // no longer costs the whole 100 MiB again on the next attempt.
+                    var replyOk = false
+                    var replySize = 0L
+                    var replyResumedFrom = 0L
+                    for (replyAttempt in 1..2) {
+                        phase = "waiting for the reply manifest"
+                        var next = Wire.readFrame(input)
+                        // The other side may ask us the same question before it sends.
+                        if (next.fileIndex == Wire.FILE_INDEX_RESUME) {
+                            val asked = JSONObject(String(next.payload, Charsets.UTF_8))
+                            val askedName = asked.optString("name")
+                            val askedSize = asked.optLong("size", 0L)
+                            val askedSha = asked.optString("sha256")
+                            val askedIdentity = identityFor(askedSha, askedName, askedSize)
+                            val have = partialOffset(askedIdentity).coerceAtMost(askedSize)
+                            Wire.writeFrame(
+                                out,
+                                session,
+                                Wire.FILE_INDEX_RESUME,
+                                Wire.INDEX_RESPONDER_FILE,
+                                JSONObject()
+                                    .put("identity", askedIdentity)
+                                    .put("offset", have)
+                                    .put("size", askedSize)
+                                    .put("name", askedName)
+                                    .toString()
+                                    .toByteArray(Charsets.UTF_8),
+                            )
+                            out.flush()
+                            next = Wire.readFrame(input)
+                        }
+                        if (next.fileIndex != Wire.FILE_INDEX_MANIFEST) {
+                            throw IllegalStateException("expected the reply manifest, got file index ${next.fileIndex}")
+                        }
+                        val manifestJson = JSONObject(String(next.payload, Charsets.UTF_8))
+                        val name = manifestJson.getString("name")
+                        val size = manifestJson.getLong("size")
+                        val expectedSha = manifestJson.getString("sha256")
+                        val identity = identityFor(expectedSha, name, size)
+                        val held = partialOffset(identity).coerceAtMost(size)
+                        // Our partial store is the authority; a manifest that disagrees
+                        // with it means the two sides disagree about the offset.
+                        val claimed = manifestJson.optLong("offset", 0L)
+                        if (claimed != held) {
+                            throw IllegalStateException("the sender resumes at $claimed but we hold $held")
+                        }
+                        val target = File(cacheDir, "received-" + File(name).name)
+                        Log.i(TAG, "incoming $name $size bytes sha256=$expectedSha, we hold $held")
+
+                        phase = "receiving the file back"
+                        val partial = partialFile(identity)
+                        partial.parentFile?.mkdirs()
+                        var written = held
+                        var expectedIndex = (held / Wire.CHUNK_SIZE).toInt()
+                        val startedReceiving = System.currentTimeMillis()
+                        try {
+                            java.io.RandomAccessFile(partial, "rw").use { fileOut ->
+                                fileOut.setLength(held)
+                                fileOut.seek(held)
+                                while (written < size) {
+                                    val frame = Wire.readFrame(input)
+                                    if (frame.fileIndex != Wire.INDEX_RESPONDER_FILE) {
+                                        throw IllegalStateException("unexpected file index ${frame.fileIndex}")
+                                    }
+                                    if (frame.chunkIndex != expectedIndex) {
+                                        throw IllegalStateException("out of order chunk ${frame.chunkIndex}")
+                                    }
+                                    // An empty data frame would let a peer hold this loop
+                                    // without moving the file forward; the Windows side
+                                    // rejects it too.
+                                    if (frame.payload.isEmpty()) {
+                                        throw IllegalStateException("empty data frame")
+                                    }
+                                    fileOut.write(frame.payload)
+                                    written += frame.payload.size
+                                    expectedIndex++
+                                    if (written == size || written % (size / 10) < Wire.CHUNK_SIZE) {
+                                        writePartialMeta(identity, written)
+                                        progress(host, port, "receiving", written, size, startedReceiving, held)
+                                    }
+                                }
+                            }
+                        } finally {
+                            // Whatever happened, record how far we got, so the next
+                            // attempt resumes here instead of at the last tenth.
+                            writePartialMeta(identity, written)
+                        }
+                        // The hash covers the whole file on disk, prefix included.
+                        val actualSha = hashFile(partial).first
+                        val thisOk = written == size && actualSha.equals(expectedSha, ignoreCase = true)
+                        replyOk = thisOk
+                        replySize = size
+                        replyResumedFrom = held
+                        if (thisOk) {
+                            if (target.exists()) target.delete()
+                            if (partial.renameTo(target)) {
+                                deletePartialMeta(identity)
+                                receivedTarget = target
+                            } else {
+                                throw IllegalStateException("could not move the finished file into place")
+                            }
+                        } else {
+                            // Never present a file that does not hash, and say so, so the
+                            // other side can send it again in this run.
+                            partial.delete()
+                            deletePartialMeta(identity)
+                            receivedTarget = null
+                            Log.i(TAG, "the reply file did not hash, telling the other side")
+                        }
+
+                        // The receipt the Windows side waits for, the same frame our own
+                        // file gets. Symmetric: either direction can retry mid-run.
                         Wire.writeFrame(
                             out,
                             session,
-                            Wire.FILE_INDEX_RESUME,
+                            Wire.FILE_INDEX_RECEIPT,
                             Wire.INDEX_RESPONDER_FILE,
                             JSONObject()
-                                .put("identity", askedIdentity)
-                                .put("offset", held)
-                                .put("size", askedSize)
-                                .put("name", askedName)
+                                .put("ok", thisOk)
+                                .put("size", size)
+                                .put("sha256", actualSha)
+                                .put("resumed_from", held)
+                                .put("restart", !thisOk)
                                 .toString()
                                 .toByteArray(Charsets.UTF_8),
                         )
                         out.flush()
-                        next = Wire.readFrame(input)
+                        if (thisOk || replyAttempt == 2) break
+                        Log.i(TAG, "the reply file will be sent again")
                     }
-                    if (next.fileIndex != Wire.FILE_INDEX_MANIFEST) {
-                        throw IllegalStateException("expected the reply manifest, got file index ${next.fileIndex}")
-                    }
-                    val manifestJson = JSONObject(String(next.payload, Charsets.UTF_8))
-                    val name = manifestJson.getString("name")
-                    val size = manifestJson.getLong("size")
-                    val expectedSha = manifestJson.getString("sha256")
-                    val identity = identityFor(expectedSha, name, size)
-                    val held = partialOffset(identity).coerceAtMost(size)
-                    val target = File(cacheDir, "received-" + File(name).name)
-                    Log.i(TAG, "incoming $name $size bytes sha256=$expectedSha, we hold $held")
-
-                    phase = "receiving the file back"
-                    val partial = partialFile(identity)
-                    partial.parentFile?.mkdirs()
-                    var written = held
-                    var expectedIndex = (held / Wire.CHUNK_SIZE).toInt()
-                    val startedReceiving = System.currentTimeMillis()
-                    java.io.RandomAccessFile(partial, "rw").use { fileOut ->
-                        fileOut.setLength(held)
-                        fileOut.seek(held)
-                        while (written < size) {
-                            val frame = Wire.readFrame(input)
-                            if (frame.fileIndex != Wire.INDEX_RESPONDER_FILE) {
-                                throw IllegalStateException("unexpected file index ${frame.fileIndex}")
-                            }
-                            if (frame.chunkIndex != expectedIndex) {
-                                throw IllegalStateException("out of order chunk ${frame.chunkIndex}")
-                            }
-                            fileOut.write(frame.payload)
-                            written += frame.payload.size
-                            expectedIndex++
-                            if (written == size || written % (size / 10) < Wire.CHUNK_SIZE) {
-                                writePartialMeta(identity, written)
-                                progress(host, port, "receiving", written, size, startedReceiving, held)
-                            }
-                        }
-                    }
-                    // The hash covers the whole file on disk, prefix included.
-                    val actualSha = hashFile(partial).first
-                    val receivedOk = written == size && actualSha.equals(expectedSha, ignoreCase = true)
-                    if (receivedOk) {
-                        if (target.exists()) target.delete()
-                        if (partial.renameTo(target)) {
-                            deletePartialMeta(identity)
-                            receivedTarget = target
-                        } else {
-                            throw IllegalStateException("could not move the finished file into place")
-                        }
-                    } else {
-                        // Never present a file that does not hash; the next attempt
-                        // starts this one from zero.
-                        partial.delete()
-                        deletePartialMeta(identity)
-                        Log.i(TAG, "the reply file did not hash, discarded")
-                    }
+                    val size = replySize
+                    val receivedOk = replyOk
 
                     val line = buildString {
                         append("FOUND $host:$port")
@@ -413,6 +465,9 @@ class MainActivity : Activity() {
                         append(if (sentOk) "hash ok" else "hash MISMATCH")
                         append(" - RECEIVED ${mib(size)} ")
                         append(if (receivedOk) "hash ok" else "hash MISMATCH")
+                        if (replyResumedFrom > 0) {
+                            append(String.format(Locale.US, " (resumed from %s)", mib(replyResumedFrom)))
+                        }
                         append(if (sentOk && receivedOk) " - HASHES MATCH" else " - HASHES DO NOT MATCH")
                         append(
                             String.format(

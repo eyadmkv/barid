@@ -126,7 +126,11 @@ class WireInteropTest {
                     expectedIndex++
                 }
                 assertEquals(replySize, written)
-                assertEquals(reply.getString("sha256"), Wire.hex(digest.digest()))
+                val replyHash = Wire.hex(digest.digest())
+                assertEquals(reply.getString("sha256"), replyHash)
+                // The reply file gets a receipt now, the same frame the phone's own
+                // file gets, so the Windows side knows it landed.
+                sendReplyReceipt(out, session, true, replySize, replyHash, 0L)
             }
         } finally {
             process.destroy()
@@ -214,11 +218,15 @@ class WireInteropTest {
                 }
                 assertEquals(Wire.FILE_INDEX_MANIFEST, next.fileIndex)
                 val reply = JSONObject(String(next.payload, Charsets.UTF_8))
+                val digest = MessageDigest.getInstance("SHA-256")
                 var written = 0L
                 while (written < reply.getLong("size")) {
-                    written += Wire.readFrame(input).payload.size
+                    val frame = Wire.readFrame(input)
+                    digest.update(frame.payload)
+                    written += frame.payload.size
                 }
                 assertEquals(reply.getLong("size"), written)
+                sendReplyReceipt(out, session, true, written, Wire.hex(digest.digest()), 0L)
             }
 
             val landed = File(File(work, "barid-received"), source.name)
@@ -233,6 +241,160 @@ class WireInteropTest {
             process.destroy()
             if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly()
         }
+    }
+
+    @Test
+    fun aDroppedReplyFileResumesAgainstTheRustReceiver() {
+        val binary = System.getenv("BARID_RECEIVER")
+        if (binary.isNullOrBlank()) {
+            if (System.getenv("BARID_REQUIRE_INTEROP") == "1") {
+                throw IllegalStateException(
+                    "BARID_REQUIRE_INTEROP is set but BARID_RECEIVER is not, so this test would have been skipped",
+                )
+            }
+            assumeTrue("BARID_RECEIVER is not set: no receiver to test against", false)
+            return
+        }
+        val exe = File(binary)
+        assertTrue("receiver not found at $binary", exe.isFile)
+
+        val work = File(System.getProperty("java.io.tmpdir"), "barid-reply-" + System.nanoTime())
+        work.mkdirs()
+        val process = ProcessBuilder(exe.absolutePath, "--no-mdns")
+            .directory(work)
+            .redirectErrorStream(true)
+            .start()
+        try {
+            val port = readPort(process)
+            val size = 2L * 1024 * 1024
+            val source = File(work, "barid-reply-src.bin")
+            val sha = writeFile(source, size)
+            val session = ByteArray(16) { (it + 3).toByte() }
+            // What the phone has of the reply file, which is what resume is about.
+            val partial = File(work, "reply.part")
+            partial.delete()
+
+            // First connection: the phone's file lands, then the reply file is cut
+            // off after one chunk.
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress("127.0.0.1", port), 10_000)
+                socket.soTimeout = 60_000
+                socket.tcpNoDelay = true
+                val out = BufferedOutputStream(socket.getOutputStream(), Wire.CHUNK_SIZE)
+                val input = BufferedInputStream(socket.getInputStream(), Wire.CHUNK_SIZE)
+                assertEquals(0L, askResume(out, input, session, source, sha, size))
+                sendManifest(out, session, source, sha, 0L)
+                sendChunks(out, session, source, 0L, null)
+                out.flush()
+                val receipt = Wire.readFrame(input)
+                assertEquals(Wire.FILE_INDEX_RECEIPT, receipt.fileIndex)
+
+                val query = Wire.readFrame(input)
+                assertEquals(Wire.FILE_INDEX_RESUME, query.fileIndex)
+                answerResume(out, session, 0L)
+                val manifest = Wire.readFrame(input)
+                assertEquals(Wire.FILE_INDEX_MANIFEST, manifest.fileIndex)
+                val first = Wire.readFrame(input)
+                assertEquals(Wire.INDEX_RESPONDER_FILE, first.fileIndex)
+                FileOutputStream(partial, false).use { it.write(first.payload) }
+            }
+            assertEquals("one chunk of the reply file should be on disk", Wire.CHUNK_SIZE.toLong(), partial.length())
+
+            // Second connection: the reply file resumes from what we kept, and its
+            // receipt tells the Windows side the file is good.
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress("127.0.0.1", port), 10_000)
+                socket.soTimeout = 60_000
+                socket.tcpNoDelay = true
+                val out = BufferedOutputStream(socket.getOutputStream(), Wire.CHUNK_SIZE)
+                val input = BufferedInputStream(socket.getInputStream(), Wire.CHUNK_SIZE)
+                // The phone's own file was completed last time, so it starts at zero.
+                assertEquals(0L, askResume(out, input, session, source, sha, size))
+                sendManifest(out, session, source, sha, 0L)
+                sendChunks(out, session, source, 0L, null)
+                out.flush()
+                val receipt = Wire.readFrame(input)
+                assertEquals(Wire.FILE_INDEX_RECEIPT, receipt.fileIndex)
+                assertTrue(
+                    "the receiver rejected the phone's file: " + String(receipt.payload, Charsets.UTF_8),
+                    JSONObject(String(receipt.payload, Charsets.UTF_8)).getBoolean("ok"),
+                )
+
+                val query = Wire.readFrame(input)
+                assertEquals(Wire.FILE_INDEX_RESUME, query.fileIndex)
+                answerResume(out, session, partial.length())
+                val manifest = Wire.readFrame(input)
+                assertEquals(Wire.FILE_INDEX_MANIFEST, manifest.fileIndex)
+                val reply = JSONObject(String(manifest.payload, Charsets.UTF_8))
+                assertEquals("the reply must resume where we stopped", partial.length(), reply.getLong("offset"))
+
+                val digest = MessageDigest.getInstance("SHA-256")
+                FileInputStream(partial).use { existing ->
+                    val buffer = ByteArray(Wire.CHUNK_SIZE)
+                    while (true) {
+                        val n = existing.read(buffer)
+                        if (n < 0) break
+                        digest.update(buffer, 0, n)
+                    }
+                }
+                var written = partial.length()
+                val replySize = reply.getLong("size")
+                val expectedIndex = (partial.length() / Wire.CHUNK_SIZE).toInt()
+                var index = expectedIndex
+                while (written < replySize) {
+                    val frame = Wire.readFrame(input)
+                    assertEquals(Wire.INDEX_RESPONDER_FILE, frame.fileIndex)
+                    assertEquals("the reply must continue where it stopped", index, frame.chunkIndex)
+                    digest.update(frame.payload)
+                    written += frame.payload.size
+                    index++
+                }
+                val replyHash = Wire.hex(digest.digest())
+                assertEquals("the resumed reply file must hash", reply.getString("sha256"), replyHash)
+                sendReplyReceipt(out, session, true, written, replyHash, partial.length())
+                // The receiver closes the connection once it has the receipt.
+                assertEquals("the receiver did not finish after the reply receipt", -1, input.read())
+            }
+        } finally {
+            process.destroy()
+            if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly()
+        }
+    }
+
+    private fun answerResume(out: java.io.OutputStream, session: ByteArray, offset: Long) {
+        Wire.writeFrame(
+            out,
+            session,
+            Wire.FILE_INDEX_RESUME,
+            Wire.INDEX_RESPONDER_FILE,
+            JSONObject().put("offset", offset).toString().toByteArray(Charsets.UTF_8),
+        )
+        out.flush()
+    }
+
+    private fun sendReplyReceipt(
+        out: java.io.OutputStream,
+        session: ByteArray,
+        ok: Boolean,
+        size: Long,
+        sha: String,
+        resumedFrom: Long,
+    ) {
+        Wire.writeFrame(
+            out,
+            session,
+            Wire.FILE_INDEX_RECEIPT,
+            Wire.INDEX_RESPONDER_FILE,
+            JSONObject()
+                .put("ok", ok)
+                .put("size", size)
+                .put("sha256", sha)
+                .put("resumed_from", resumedFrom)
+                .put("restart", !ok)
+                .toString()
+                .toByteArray(Charsets.UTF_8),
+        )
+        out.flush()
     }
 
     private fun askResume(

@@ -1,0 +1,15 @@
+[package]
+name = "barid-spike"
+version = "0.1.0"
+edition = "2021"
+description = "Barid transport spike: mDNS discovery, one file in, one file out"
+publish = false
+
+[dependencies]
+mdns-sd = "0.23"
+serde_json = "1.0"
+sha2 = "0.10"
+socket2 = "0.6"
+
+[profile.release]
+opt-level = 3

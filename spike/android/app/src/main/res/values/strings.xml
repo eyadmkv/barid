@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Barid</string>
+    <string name="idle">idle - press the button</string>
+    <string name="action">Find the PC and send 100 MB</string>
+    <string name="searching">looking for _barid._tcp on this network ...</string>
+    <string name="not_found">NOT FOUND - is the Windows side running on the same Wi-Fi?</string>
+    <string name="channel_name">Transfer in progress</string>
+    <string name="channel_description">Shown while a file is being sent or received, so the phone does not sleep mid-transfer</string>
+</resources>

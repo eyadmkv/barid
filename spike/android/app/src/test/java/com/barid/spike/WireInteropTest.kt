@@ -42,7 +42,7 @@ class WireInteropTest {
 
         val work = File(System.getProperty("java.io.tmpdir"), "barid-interop-" + System.nanoTime())
         work.mkdirs()
-        val process = ProcessBuilder(exe.absolutePath, "--no-mdns")
+        val process = ProcessBuilder(exe.absolutePath, "--no-mdns", "--reply")
             .directory(work)
             .redirectErrorStream(true)
             .start()
@@ -155,7 +155,7 @@ class WireInteropTest {
 
         val work = File(System.getProperty("java.io.tmpdir"), "barid-resume-" + System.nanoTime())
         work.mkdirs()
-        val process = ProcessBuilder(exe.absolutePath, "--no-mdns")
+        val process = ProcessBuilder(exe.absolutePath, "--no-mdns", "--reply")
             .directory(work)
             .redirectErrorStream(true)
             .start()
@@ -260,7 +260,7 @@ class WireInteropTest {
 
         val work = File(System.getProperty("java.io.tmpdir"), "barid-reply-" + System.nanoTime())
         work.mkdirs()
-        val process = ProcessBuilder(exe.absolutePath, "--no-mdns")
+        val process = ProcessBuilder(exe.absolutePath, "--no-mdns", "--reply")
             .directory(work)
             .redirectErrorStream(true)
             .start()
@@ -354,6 +354,65 @@ class WireInteropTest {
                 sendReplyReceipt(out, session, true, written, replyHash, partial.length())
                 // The receiver closes the connection once it has the receipt.
                 assertEquals("the receiver did not finish after the reply receipt", -1, input.read())
+            }
+        } finally {
+            process.destroy()
+            if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly()
+        }
+    }
+
+    /**
+     * The harness in its default mode has to behave like the phone app: one file in,
+     * a receipt, and nothing else. This is the check that the test tool matches v7.
+     */
+    @Test(timeout = 60_000)
+    fun thePlainHarnessAcceptsAFileAndSendsNothingBack() {
+        val binary = System.getenv("BARID_RECEIVER")
+        if (binary.isNullOrBlank()) {
+            if (System.getenv("BARID_REQUIRE_INTEROP") == "1") {
+                throw IllegalStateException(
+                    "BARID_REQUIRE_INTEROP is set but BARID_RECEIVER is not, so this test would have been skipped",
+                )
+            }
+            assumeTrue("BARID_RECEIVER is not set: no harness to test against", false)
+            return
+        }
+        val exe = File(binary)
+        assertTrue("harness not found at $binary", exe.isFile)
+
+        val work = File(System.getProperty("java.io.tmpdir"), "barid-plain-" + System.nanoTime())
+        work.mkdirs()
+        val process = ProcessBuilder(exe.absolutePath, "--no-mdns")
+            .directory(work)
+            .redirectErrorStream(true)
+            .start()
+        try {
+            val port = readPort(process)
+            val size = 1024L * 1024
+            val source = File(work, "barid-plain.bin")
+            val sha = writeFile(source, size)
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress("127.0.0.1", port), 10_000)
+                socket.soTimeout = 30_000
+                socket.tcpNoDelay = true
+                val out = BufferedOutputStream(socket.getOutputStream(), Wire.CHUNK_SIZE)
+                val input = BufferedInputStream(socket.getInputStream(), Wire.CHUNK_SIZE)
+                val session = ByteArray(16) { 5 }
+                assertEquals(0L, askResume(out, input, session, source, sha, size))
+                sendManifest(out, session, source, sha, 0L)
+                sendChunks(out, session, source, 0L, null)
+                out.flush()
+
+                val receipt = Wire.readFrame(input)
+                assertEquals(Wire.FILE_INDEX_RECEIPT, receipt.fileIndex)
+                val json = JSONObject(String(receipt.payload, Charsets.UTF_8))
+                assertTrue("the harness rejected the file: $json", json.getBoolean("ok"))
+                assertEquals(sha, json.getString("sha256"))
+                assertEquals(
+                    "the harness must send nothing after the receipt, like the app does",
+                    -1,
+                    input.read(),
+                )
             }
         } finally {
             process.destroy()

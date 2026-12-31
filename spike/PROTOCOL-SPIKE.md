@@ -18,14 +18,14 @@ Status: throwaway proof of the wire, not the product. Two programs: a Rust binar
 | Field | Value |
 | --- | --- |
 | Service type | `_barid._tcp.local.` |
-| SRV port | `47823` (the fixed discovery port from [DECISIONS.md](../DECISIONS.md)) |
+| SRV port | the listener port for this run, which is what a DNS-SD client connects to |
 | TXT `v` | Protocol major version, `1` |
 | TXT `name` | Device name, ASCII, at most 64 bytes |
 | TXT `dev` | `desktop` for the Windows side |
 | TXT `port` | **The TCP port the transfer listener is actually bound to** |
 | TXT `caps` | `spike` |
 
-The transfer port is deliberately not fixed, so it travels in the TXT record and the SRV port stays on the decided 47823. That is a deviation from [discovery-specification.md](../docs/protocol/discovery-specification.md) §1, which puts the listener port in the SRV record; the spike follows DECISIONS.md instead, and the real protocol has to settle which of the two is authoritative before there are two implementations to disagree.
+The listener port is not fixed: it is chosen at run time and advertised in the SRV record, which is the field a DNS-SD client connects to, and repeated in the TXT record for anything reading only that. An earlier build put the fixed 47823 in the SRV record instead, which meant a peer had to know to look in TXT; with both phones using NsdManager that would have failed outright, because NsdManager reports the SRV port as the service's port. The fixed 47823 from [DECISIONS.md](../DECISIONS.md) no longer appears on the wire, and that decision now only describes the mDNS multicast port, which is 5353 and belongs to mDNS rather than to this protocol.
 
 Android uses `NsdManager` (`_barid._tcp`, `PROTOCOL_DNS_SD`). That is the platform NSD API, which speaks mDNS underneath; the app does not implement mDNS itself and should not.
 

@@ -1,9 +1,10 @@
 //! Barid spike, Windows side.
 //!
-//! Advertises `_barid._tcp` over mDNS on the fixed discovery port 47823, with the
-//! transfer listener port carried in a TXT record. It accepts one TCP connection,
-//! receives one file, verifies it, reports the hash back to the sender, then sends
-//! one file back over the same connection.
+//! Advertises `_barid._tcp` over mDNS with its listener port in the SRV record, so
+//! the phone app finds it the same way it finds another phone. By default it
+//! receives one file, verifies it and reports the hash back, then stops, which is
+//! exactly what the phone app does; `--reply` restores the old two-file exchange.
+//! `send <file>` makes it the sending end, so one phone can test receiving.
 //!
 //! The wire format is written down in ../PROTOCOL-SPIKE.md and this file is the
 //! reference implementation of it. This build is unauthenticated: it proves the
@@ -17,7 +18,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use mdns_sd::{ServiceDaemon, ServiceInfo};
+use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 use socket2::{Domain, Protocol, Socket, Type};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -26,9 +27,6 @@ use sha2::{Digest, Sha256};
 const HEADER_LEN: usize = 60;
 /// Payload size of every data frame except the last one of a file.
 const CHUNK_SIZE: usize = 512 * 1024;
-/// The fixed discovery port from DECISIONS.md. The transfer port varies and is
-/// advertised in the TXT record instead.
-const DISCOVERY_PORT: u16 = 47823;
 const SERVICE_TYPE: &str = "_barid._tcp.local.";
 /// `chunk_index` value reserved for the manifest frame of a file.
 const FILE_INDEX_MANIFEST: u32 = u32::MAX;
@@ -555,7 +553,11 @@ fn device_name() -> String {
     }
 }
 
-fn handle_connection(stream: TcpStream, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn handle_connection(
+    stream: TcpStream,
+    out_dir: &Path,
+    reply: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     stream.set_nodelay(true)?;
     // Belt and braces: an accepted socket on some platforms keeps the buffer the
     // listener was given, but asking again costs nothing and the read-back below
@@ -638,6 +640,14 @@ fn handle_connection(stream: TcpStream, out_dir: &Path) -> Result<(), Box<dyn st
         received.resumed_from,
         true,
     )?;
+
+    if !reply {
+        // The phone app is both ends now and expects one file per connection, so by
+        // default this harness stops after the receipt. --reply restores the old
+        // two-file exchange that the cross-implementation tests exercise.
+        println!("          done; no reply file (this is the default for the phone app)");
+        return Ok(());
+    }
 
     // Send one file back over the same connection, so both directions are proven.
     // The phone acknowledges it with the same receipt frame its own file gets, so a
@@ -730,12 +740,16 @@ fn advertise(transfer_port: u16) -> Result<ServiceDaemon, Box<dyn std::error::Er
     properties.insert("port".to_string(), transfer_port.to_string());
     properties.insert("caps".to_string(), "spike".to_string());
 
+    // The SRV record carries the port to connect to, which is what a DNS-SD client
+    // uses; the TXT record repeats it for anything reading only that. An earlier
+    // build put the fixed discovery port here, which meant a peer had to know to
+    // look in TXT instead.
     let service = ServiceInfo::new(
         SERVICE_TYPE,
         &instance,
         &host_name,
         (),
-        DISCOVERY_PORT,
+        transfer_port,
         properties,
     )?
     .enable_addr_auto();
@@ -756,14 +770,45 @@ fn bind_listener() -> io::Result<TcpListener> {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let no_mdns = args.iter().any(|arg| arg == "--no-mdns");
+    let reply = args.iter().any(|arg| arg == "--reply");
+
+    // `send <file>` turns the harness into the sending end, so one phone can test
+    // receiving too. `--to <part of the name>` picks between several phones.
+    let mut send_path: Option<String> = None;
+    let mut to: Option<String> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "send" if index + 1 < args.len() => {
+                send_path = Some(args[index + 1].clone());
+                index += 1;
+            }
+            "--to" if index + 1 < args.len() => {
+                to = Some(args[index + 1].clone());
+                index += 1;
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+
+    println!("Barid test harness, not the product. It exists so one phone can be tested.");
+
+    if let Some(path) = send_path {
+        return send_to_phone(&path, to.as_deref());
+    }
+
     let listener = bind_listener()?;
     let transfer_port = listener.local_addr()?.port();
 
     let out_dir = env::current_dir()?.join("barid-received");
 
-    let no_mdns = env::args().any(|arg| arg == "--no-mdns");
-
-    println!("Barid spike - Windows side (unauthenticated transport proof)");
+    println!("  mode        receive one file, then stop (add --reply to send one back)");
+    if reply {
+        println!("  reply       on: one 1 MiB file goes back after the receipt");
+    }
 
     // Kept alive for the whole run: dropping the daemon withdraws the service.
     let _mdns = if no_mdns {
@@ -772,16 +817,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         Some(advertise(transfer_port)?)
     };
-    println!("  discovery   port {DISCOVERY_PORT} (mDNS SRV)");
-    println!("  transfer    port {transfer_port} (advertised in TXT \"port\")");
+    println!("  transfer    port {transfer_port} (also in the mDNS SRV record)");
     println!("  receiving into {}", out_dir.display());
     println!();
-    println!("Press the button in the Android app. Ctrl+C to quit.");
+    println!("Open Barid on the phone, wait for this machine to appear in its list, then send.");
+    println!("Ctrl+C to quit.");
 
     for incoming in listener.incoming() {
         match incoming {
             Ok(stream) => {
-                if let Err(error) = handle_connection(stream, &out_dir) {
+                if let Err(error) = handle_connection(stream, &out_dir, reply) {
                     eprintln!("transfer failed: {error}");
                 }
             }
@@ -790,6 +835,105 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("\nwaiting for the next transfer (Ctrl+C to quit)");
     }
 
+    Ok(())
+}
+
+/// Sends one file to a phone that is advertising itself, which is how the receive
+/// side of the app gets tested with a single phone.
+fn send_to_phone(path: &str, to: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
+    let file = Path::new(path);
+    let data = fs::read(file)?;
+    if data.len() > 512 * 1024 * 1024 {
+        return Err("the harness only sends files up to 512 MB; it holds the file in memory".into());
+    }
+    let name = file
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "harness-send.bin".to_string());
+    let digest: [u8; 32] = Sha256::digest(&data).into();
+    let sha = hex(&digest);
+    println!(
+        "  sending     {name} ({}), sha256 {sha}",
+        human_size(data.len() as u64)
+    );
+
+    println!("  looking     for a phone advertising {SERVICE_TYPE} for up to 10 seconds ...");
+    let daemon = ServiceDaemon::new()?;
+    let events = daemon.browse(SERVICE_TYPE)?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut chosen = None;
+    while Instant::now() < deadline {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match events.recv_timeout(left) {
+            Ok(ServiceEvent::ServiceResolved(info)) => {
+                let label = info.get_fullname().to_string();
+                if let Some(want) = to {
+                    if !label.to_lowercase().contains(&want.to_lowercase()) {
+                        continue;
+                    }
+                }
+                let addresses = info.get_addresses_v4();
+                println!(
+                    "  found       {label} at {:?} port {}",
+                    addresses,
+                    info.get_port()
+                );
+                chosen = Some(info);
+                break;
+            }
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    let info = chosen.ok_or("no phone answered the browse; is the Barid app open on it?")?;
+    let address = info
+        .get_addresses_v4()
+        .into_iter()
+        .next()
+        .ok_or("the phone advertised no IPv4 address")?;
+    let stream = TcpStream::connect((address, info.get_port()))?;
+    stream.set_nodelay(true)?;
+    println!("  connected   {address}:{}", info.get_port());
+
+    let mut reader = BufReader::with_capacity(CHUNK_SIZE, stream.try_clone()?);
+    let mut writer = BufWriter::with_capacity(CHUNK_SIZE, stream.try_clone()?);
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+        .to_le_bytes();
+    let mut session = [0u8; 16];
+    session.copy_from_slice(&now[..16]);
+
+    let (sent_sha, offset) = send_file(
+        &mut writer,
+        &mut reader,
+        &session,
+        INDEX_INITIATOR_FILE,
+        &name,
+        &data,
+    )?;
+    writer.flush()?;
+    if offset > 0 {
+        println!("  resumed     the phone already held {}", human_size(offset));
+    }
+
+    let receipt = read_frame(&mut reader)?;
+    if receipt.file_index != FILE_INDEX_RECEIPT {
+        return Err(format!("expected a receipt, got file index {}", receipt.file_index).into());
+    }
+    let json: Value = serde_json::from_slice(&receipt.payload).unwrap_or(Value::Null);
+    let ok = json["ok"].as_bool().unwrap_or(false)
+        && json["sha256"]
+            .as_str()
+            .map(|value| value.eq_ignore_ascii_case(&sent_sha))
+            .unwrap_or(false);
+    if ok {
+        println!("  done        the phone verified the file (sha256 matched)");
+    } else {
+        println!("  failed      the phone said: {}", json);
+    }
+    daemon.shutdown()?;
     Ok(())
 }
 
@@ -1074,7 +1218,7 @@ mod tests {
         let server_dir = dir.clone();
         let server = std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
-            handle_connection(stream, &server_dir).map_err(|error| error.to_string())
+            handle_connection(stream, &server_dir, true).map_err(|error| error.to_string())
         });
 
         let mut client = TcpStream::connect(addr).unwrap();

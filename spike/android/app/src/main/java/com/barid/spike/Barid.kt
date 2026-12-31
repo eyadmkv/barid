@@ -399,48 +399,103 @@ object Barid {
     // ------------------------------------------------------------------ sending
 
     fun sendFile(peer: Peer, file: File, name: String) {
+        val cache = context?.cacheDir ?: file.parentFile
         update { it.copy(send = "hashing", sendDetail = name) }
         worker.execute {
             try {
-                val sha = Transfer.sha256(file) { done, total ->
+                val originalSha = Transfer.sha256(file) { done, total ->
                     update { it.copy(send = "hashing", sendDetail = "${Transfer.mib(done)} of ${Transfer.mib(total)}") }
                 }
-                update { it.copy(send = "sending", sendDetail = "to ${peer.name}") }
+
+                // Compress to a temporary file, never into the stream: the bytes on the
+                // wire have to be identical between attempts or resume breaks.
+                var payload = file
+                var payloadName = name
+                var payloadSha = originalSha
+                var compressed = false
+                var gain = 0.0
+                val decision = Compress.sample(file)
+                if (decision.compress) {
+                    update {
+                        it.copy(
+                            send = "compressing",
+                            sendDetail = "the sample packs ${Compress.percent(decision.gain)} smaller",
+                        )
+                    }
+                    val packed = File(cache, "barid-$name.gz")
+                    Compress.gzip(file, packed)
+                    val realGain = 1.0 - packed.length().toDouble() / file.length().coerceAtLeast(1)
+                    if (realGain >= Compress.MIN_GAIN) {
+                        payload = packed
+                        payloadName = "$name.gz"
+                        payloadSha = Transfer.sha256(packed)
+                        compressed = true
+                        gain = realGain
+                    } else {
+                        // The sample flattered it; the whole file does not gain enough.
+                        packed.delete()
+                    }
+                }
+
+                update {
+                    it.copy(
+                        send = "sending",
+                        sendDetail = if (compressed) {
+                            "to ${peer.name}, compressed ${Compress.percent(gain)} smaller"
+                        } else {
+                            "to ${peer.name}, no gain from compression"
+                        },
+                    )
+                }
                 val started = System.currentTimeMillis()
                 val result = Transfer.send(
                     connect = {
                         Socket().apply { connect(InetSocketAddress(peer.host, peer.port), 10_000) }
                     },
-                    file = file,
-                    name = name,
-                    sha = sha,
+                    file = payload,
+                    name = payloadName,
+                    sha = payloadSha,
+                    originalName = name,
+                    originalSha = originalSha,
+                    originalSize = file.length(),
+                    compressed = compressed,
                 ) { done, total, resumedFrom ->
                     val seconds = (System.currentTimeMillis() - started) / 1000.0
                     val moved = (done - resumedFrom).coerceAtLeast(0)
                     val rate = if (seconds > 0.3) moved / (1024.0 * 1024.0) / seconds else 0.0
-                    val resumed = if (resumedFrom > 0) " (resumed from ${Transfer.mib(resumedFrom)})" else ""
+                    val resumed = if (resumedFrom > 0) ", resumed from ${Transfer.mib(resumedFrom)}" else ""
+                    val packed = if (compressed) ", compressed ${Compress.percent(gain)} smaller" else ""
                     update {
                         it.copy(
                             send = "sending",
                             sendDetail = String.format(
                                 java.util.Locale.US,
-                                "%s of %s, %.1f MiB/s%s",
-                                Transfer.mib(done), Transfer.mib(total), rate, resumed,
+                                "%s of %s, %.1f MiB/s%s%s",
+                                Transfer.mib(done), Transfer.mib(total), rate, packed, resumed,
                             ),
                         )
                     }
                 }
                 if (result.ok) {
+                    // Only now is the compressed copy safe to remove: the other side
+                    // has the recovered file and says it matches the original hash.
+                    if (compressed) payload.delete()
                     update {
                         it.copy(
                             send = "done",
-                            sendDetail = "${Transfer.mib(result.bytes)} verified by ${peer.name}" +
-                                (if (result.attempts > 1) " after one retry" else ""),
+                            sendDetail = buildString {
+                                append("${Transfer.mib(file.length())} verified by ${peer.name}")
+                                if (compressed) append(", compressed ${Compress.percent(gain)} smaller")
+                                if (result.attempts > 1) append(" after one retry")
+                            },
                         )
                     }
                 } else {
                     update {
-                        it.copy(send = "failed", sendDetail = "${peer.name} said the file did not match its hash")
+                        it.copy(
+                            send = "failed",
+                            sendDetail = "${peer.name} did not accept the file; the compressed copy is kept",
+                        )
                     }
                 }
             } catch (t: Throwable) {

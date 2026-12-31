@@ -49,6 +49,23 @@ class TransferTest {
         return file to Wire.hex(digest.digest())
     }
 
+    /** A file that compresses the way text does, for the compression tests. */
+    private fun textSource(dir: File, size: Int): Pair<File, String> {
+        val file = File(dir, "source.txt")
+        val digest = MessageDigest.getInstance("SHA-256")
+        val line = "barid transfers one file between two phones. ".toByteArray(Charsets.UTF_8)
+        var written = 0L
+        FileOutputStream(file).use { out ->
+            while (written < size) {
+                val n = minOf(line.size.toLong(), size - written).toInt()
+                digest.update(line, 0, n)
+                out.write(line, 0, n)
+                written += n
+            }
+        }
+        return file to Wire.hex(digest.digest())
+    }
+
     private class Receiver(val server: ServerSocket, val thread: Thread, val results: MutableList<Transfer.ReceiveResult>)
 
     private fun startReceiver(dir: File, connections: Int): Receiver {
@@ -74,6 +91,113 @@ class TransferTest {
 
     private fun connect(server: ServerSocket): () -> Socket = {
         Socket().apply { connect(java.net.InetSocketAddress("127.0.0.1", server.localPort), 10_000) }
+    }
+
+    @Test(timeout = 60_000)
+    fun aCompressedPayloadArrivesAsTheOriginalFile() {
+        val dir = work("compressed")
+        val (file, sha) = textSource(dir, 3 * Wire.CHUNK_SIZE + 999)
+        val packed = File(dir, "source.bin.gz")
+        Compress.gzip(file, packed)
+        val packedSha = Transfer.sha256(packed)
+        assertTrue("the payload should be smaller than the file", packed.length() < file.length())
+
+        val receiver = startReceiver(dir, 1)
+        val result = Transfer.send(
+            connect = connect(receiver.server),
+            file = packed,
+            name = "source.bin.gz",
+            sha = packedSha,
+            originalName = "source.bin",
+            originalSha = sha,
+            originalSize = file.length(),
+            compressed = true,
+        )
+        receiver.thread.join(20_000)
+
+        assertTrue("the sender reported failure", result.ok)
+        val landed = File(File(dir, "received"), "source.bin")
+        assertTrue("the unpacked file is not on disk", landed.isFile)
+        assertEquals("the recovered file must hash to the original", sha, Transfer.sha256(landed))
+        assertEquals("the size must be the original", file.length(), landed.length())
+        assertFalse(
+            "the payload itself must not be left behind",
+            File(File(dir, "received"), "source.bin.gz").exists(),
+        )
+    }
+
+    @Test(timeout = 60_000)
+    fun compressionIsSkippedWhenTheSampleShowsNoGain() {
+        val dir = work("sample")
+        val (random, _) = source(dir, 1024 * 1024)
+        assertFalse("already-compressed bytes must not be recompressed", Compress.sample(random).compress)
+
+        val text = File(dir, "text.bin")
+        val line = "barid ".repeat(200)
+        text.writeText(line.repeat(4000))
+        val decision = Compress.sample(text)
+        assertTrue("text should show a real gain", decision.compress)
+        assertTrue("the estimated gain should be large", decision.gain > 0.5)
+    }
+
+    @Test(timeout = 60_000)
+    fun aPayloadThatUnpacksToTheWrongHashIsKeptAndNotRetried() {
+        val dir = work("badunpack")
+        val (file, _) = source(dir, 2 * Wire.CHUNK_SIZE)
+        val packed = File(dir, "source.bin.gz")
+        Compress.gzip(file, packed)
+        val packedSha = Transfer.sha256(packed)
+
+        val receiver = startReceiver(dir, 1)
+        val result = Transfer.send(
+            connect = connect(receiver.server),
+            file = packed,
+            name = "source.bin.gz",
+            sha = packedSha,
+            originalName = "source.bin",
+            originalSha = "0".repeat(64),
+            originalSize = file.length(),
+            compressed = true,
+        )
+        receiver.thread.join(20_000)
+
+        assertFalse("a wrong recovered hash must not be reported as success", result.ok)
+        assertEquals("re-sending the same bytes cannot help, so there must be no retry", 1, result.attempts)
+        assertTrue(
+            "the compressed copy must be kept so the user has something",
+            File(File(dir, "received"), "source.bin.gz").isFile,
+        )
+        assertFalse(
+            "nothing may be presented as the recovered file",
+            File(File(dir, "received"), "source.bin").exists(),
+        )
+    }
+
+    @Test(timeout = 60_000)
+    fun aPayloadThatClaimsToExpandTooFarIsRefusedBeforeWriting() {
+        val dir = work("bomb")
+        val (file, _) = source(dir, 64 * 1024)
+        val packed = File(dir, "source.bin.gz")
+        Compress.gzip(file, packed)
+        val packedSha = Transfer.sha256(packed)
+
+        val receiver = startReceiver(dir, 1)
+        val result = Transfer.send(
+            connect = connect(receiver.server),
+            file = packed,
+            name = "source.bin.gz",
+            sha = packedSha,
+            originalName = "source.bin",
+            originalSha = "0".repeat(64),
+            originalSize = 10L * 1024 * 1024 * 1024,
+            compressed = true,
+        )
+        receiver.thread.join(20_000)
+
+        assertFalse("an expansion claim past the cap must be refused", result.ok)
+        assertEquals(1, result.attempts)
+        val leftovers = File(dir, "received").listFiles()?.size ?: 0
+        assertEquals("nothing may be written for a refused payload", 0, leftovers)
     }
 
     @Test(timeout = 60_000)

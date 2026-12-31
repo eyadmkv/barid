@@ -2,13 +2,17 @@ package com.barid.spike
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Log
+import android.util.TypedValue
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -17,10 +21,13 @@ import android.widget.TextView
  * One screen, both directions: what this phone is advertising, what it is
  * receiving, and what it can send. The transfer work lives in Barid.kt so it keeps
  * running when this screen goes away.
+ *
+ * The look is the identity kit: paper, ink, one red, hairline rules, square
+ * corners, no shadows and no glass.
  */
 class MainActivity : Activity() {
 
-    private lateinit var status: TextView
+    private lateinit var device: TextView
     private lateinit var receiveTitle: TextView
     private lateinit var receiveDetail: TextView
     private lateinit var receivePath: TextView
@@ -33,55 +40,74 @@ class MainActivity : Activity() {
     private val observer: (Barid.State) -> Unit = { state -> render(state) }
     private var selected: Barid.Peer? = null
 
+    private val paper = 0xFFF3ECE0.toInt()
+    private val ink = 0xFF181310.toInt()
+    private val red = 0xFFA33A2B.toInt()
+    private val white = 0xFFFFFFFF.toInt()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = paper
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 56, 40, 40)
+            setBackgroundColor(paper)
+            setPadding(dp(28), dp(40), dp(28), dp(40))
         }
 
-        status = TextView(this).apply { textSize = 20f }
-        root.addView(status)
+        // The kit's own lockup: the mark and the Arabic wordmark as drawn, not typeset.
+        root.addView(
+            ImageView(this).apply {
+                setImageResource(R.drawable.ic_barid_lockup)
+                adjustViewBounds = true
+                layoutParams = LinearLayout.LayoutParams(dp(128), ViewGroup.LayoutParams.WRAP_CONTENT)
+            },
+        )
+        device = TextView(this).apply {
+            textSize = 13f
+            setTextColor(ink)
+            setPadding(0, dp(12), 0, 0)
+        }
+        root.addView(device)
+        root.addView(rule())
 
-        root.addView(sectionLabel("Receive"))
-        receiveTitle = TextView(this).apply { textSize = 18f }
-        receiveDetail = TextView(this).apply { textSize = 14f }
-        receivePath = TextView(this).apply { textSize = 13f }
+        root.addView(label("RECEIVE"))
+        receiveTitle = TextView(this).apply { textSize = 20f; setTextColor(ink) }
+        receiveDetail = TextView(this).apply { textSize = 14f; setTextColor(ink); setPadding(0, dp(4), 0, 0) }
+        receivePath = TextView(this).apply { textSize = 13f; setTextColor(red); setPadding(0, dp(4), 0, 0) }
         root.addView(receiveTitle)
         root.addView(receiveDetail)
         root.addView(receivePath)
 
-        root.addView(sectionLabel("Phones on this network"))
+        root.addView(rule())
+        root.addView(label("PHONES ON THIS NETWORK"))
         peersBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(peersBox)
 
-        root.addView(sectionLabel("Send"))
-        sendFileButton = Button(this).apply {
-            text = "Send a file"
-            setOnClickListener { pickFile() }
-        }
-        sendTestButton = Button(this).apply {
-            text = "Send a 100 MB test file"
-            setOnClickListener { sendTest() }
-        }
-        sendState = TextView(this).apply { textSize = 14f }
+        root.addView(rule())
+        root.addView(label("SEND"))
+        sendFileButton = secondary("Send a file") { pickFile() }
+        sendTestButton = secondary("Send a 100 MB test file") { sendTest() }
+        sendState = TextView(this).apply { textSize = 13f; setTextColor(ink); setPadding(0, dp(10), 0, 0) }
         root.addView(sendFileButton)
         root.addView(sendTestButton)
         root.addView(sendState)
 
-        root.addView(sectionLabel("This phone"))
-        stopButton = Button(this).apply {
-            text = "Stop listening"
-            setOnClickListener {
-                Barid.stop(this@MainActivity)
-                render(Barid.state)
-            }
+        root.addView(rule())
+        stopButton = secondary("Stop listening") {
+            Barid.stop(this@MainActivity)
+            render(Barid.state)
         }
         root.addView(stopButton)
 
         val note = TextView(this).apply {
             textSize = 12f
+            setTextColor(ink)
+            setPadding(0, dp(18), 0, 0)
             setText(
                 "Both phones must be on the same Wi-Fi network. Guest networks and " +
                     "networks with client isolation block phones from reaching each other, " +
@@ -90,7 +116,7 @@ class MainActivity : Activity() {
         }
         root.addView(note)
 
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(ScrollView(this).apply { setBackgroundColor(paper); addView(root) })
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -105,30 +131,73 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun sectionLabel(text: String): TextView = TextView(this).apply {
-        this.text = text.uppercase()
-        textSize = 12f
-        setPadding(0, 36, 0, 8)
+    private fun dp(value: Int): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
+
+    private fun rule(): View = View(this).apply {
+        setBackgroundColor(ink)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+            topMargin = dp(18)
+        }
+    }
+
+    private fun label(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 11f
+        letterSpacing = 0.12f
+        setTextColor(ink)
+        setPadding(0, dp(14), 0, dp(6))
+    }
+
+    private fun secondary(text: String, onClick: () -> Unit): Button = Button(this).apply {
+        this.text = text
+        isAllCaps = false
+        letterSpacing = 0.02f
+        setTextColor(ink)
+        setBackgroundResource(R.drawable.button_secondary)
+        stateListAnimator = null
+        elevation = 0f
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
+            topMargin = dp(8)
+        }
+        setOnClickListener { onClick() }
+    }
+
+    private fun primary(text: String, onClick: () -> Unit): Button = Button(this).apply {
+        this.text = text
+        isAllCaps = false
+        letterSpacing = 0.02f
+        setTextColor(white)
+        setBackgroundResource(R.drawable.button_primary)
+        stateListAnimator = null
+        elevation = 0f
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
+            topMargin = dp(8)
+        }
+        setOnClickListener { onClick() }
     }
 
     private fun render(state: Barid.State) {
-        val listening = if (state.listening) {
-            "listening as ${state.deviceName}"
+        device.text = if (state.listening) {
+            "advertising as ${state.deviceName}"
         } else {
             "not advertising yet"
         }
-        status.text = "Barid\n$listening"
 
         receiveTitle.text = when (state.receive) {
             "waiting" -> "Waiting for a phone to send something"
             "receiving" -> "Receiving"
             "verifying" -> "Verifying the file"
+            "unpacking" -> "Unpacking the file"
             "done" -> "Received and verified"
             "failed" -> "Failed"
             else -> "Idle"
         }
+        receiveTitle.setTextColor(if (state.receive == "done") red else ink)
         receiveDetail.text = state.receiveDetail
+        receiveDetail.setTextColor(if (state.receive == "failed") red else ink)
         receivePath.text = state.receivePath
+        receivePath.visibility = if (state.receivePath.isBlank()) View.GONE else View.VISIBLE
 
         peersBox.removeAllViews()
         if (state.peers.isEmpty()) {
@@ -136,6 +205,7 @@ class MainActivity : Activity() {
                 TextView(this).apply {
                     text = if (state.searching) "searching ..." else "no phones found yet"
                     textSize = 14f
+                    setTextColor(ink)
                 },
             )
         } else {
@@ -143,23 +213,29 @@ class MainActivity : Activity() {
                 selected = state.peers.first()
             }
             state.peers.forEach { peer ->
-                peersBox.addView(
-                    Button(this).apply {
-                        text = (if (peer.name == selected?.name) "> " else "") + "${peer.name}  (${peer.host})"
-                        setOnClickListener {
-                            selected = peer
-                            render(Barid.state)
-                        }
-                    },
-                )
+                val chosen = peer.name == selected?.name
+                val button = if (chosen) {
+                    primary(peer.name) {
+                        selected = peer
+                        render(Barid.state)
+                    }
+                } else {
+                    secondary(peer.name) {
+                        selected = peer
+                        render(Barid.state)
+                    }
+                }
+                button.text = if (chosen) "${peer.name}   ${peer.host}" else "${peer.name}   ${peer.host}"
+                peersBox.addView(button)
             }
         }
 
         sendState.text = when (state.send) {
-            "idle" -> "tap a phone above, then send a file or the test file"
+            "idle" -> "pick a phone above, then send a file or the test file"
             else -> "${state.send}: ${state.sendDetail}"
         }
-        val busy = state.send == "sending" || state.send == "hashing"
+        sendState.setTextColor(if (state.send == "failed") red else ink)
+        val busy = state.send == "sending" || state.send == "hashing" || state.send == "compressing"
         sendFileButton.isEnabled = !busy && state.peers.isNotEmpty()
         sendTestButton.isEnabled = !busy && state.peers.isNotEmpty()
         stopButton.isEnabled = state.listening

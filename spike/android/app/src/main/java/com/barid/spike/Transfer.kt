@@ -5,6 +5,7 @@ import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
@@ -20,6 +21,76 @@ import java.security.SecureRandom
  * other over a loopback socket. The app puts discovery, a foreground service and
  * the screens on top of this.
  */
+/**
+ * Deciding whether to compress, and doing it, with the JDK's gzip. A payload that
+ * is already compressed (photos, video, apks, most documents) must not pay the CPU
+ * cost, so a sample decides first and the transfer only proceeds compressed when
+ * the gain is real.
+ */
+object Compress {
+
+    const val SAMPLE_BYTES = 4 * 1024 * 1024
+    /** Below this gain the CPU and the extra file are not worth it. */
+    const val MIN_GAIN = 0.05
+    /** A payload may not claim to expand past this multiple of itself, or past 1 GiB. */
+    private const val MAX_RATIO = 100L
+    private const val MAX_ABSOLUTE = 1L shl 30
+
+    data class Decision(val compress: Boolean, val gain: Double)
+
+    fun sample(file: File): Decision {
+        val size = file.length()
+        if (size < 64 * 1024) return Decision(false, 0.0)
+        val take = minOf(SAMPLE_BYTES.toLong(), size).toInt()
+        val start = (size - take) / 2
+        val sample = ByteArray(take)
+        RandomAccessFile(file, "r").use { raf ->
+            raf.seek(start)
+            raf.readFully(sample)
+        }
+        val packed = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(packed).use { it.write(sample) }
+        val gain = 1.0 - packed.size().toDouble() / take
+        return Decision(gain >= MIN_GAIN, gain)
+    }
+
+    fun gzip(source: File, target: File) {
+        java.util.zip.GZIPOutputStream(
+            java.io.BufferedOutputStream(FileOutputStream(target), 64 * 1024),
+        ).use { out ->
+            FileInputStream(source).use { input -> input.copyTo(out, 64 * 1024) }
+        }
+    }
+
+    /** Decompresses, refusing to write past the size the manifest declared. */
+    fun gunzip(source: File, target: File, expectedSize: Long): Long {
+        var written = 0L
+        java.util.zip.GZIPInputStream(
+            java.io.BufferedInputStream(FileInputStream(source), 64 * 1024),
+        ).use { input ->
+            java.io.BufferedOutputStream(FileOutputStream(target), 64 * 1024).use { out ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    written += n
+                    if (written > expectedSize) {
+                        throw IllegalStateException("the payload expands past the size it declared")
+                    }
+                    out.write(buffer, 0, n)
+                }
+            }
+        }
+        return written
+    }
+
+    fun expansionAllowed(payloadSize: Long, originalSize: Long): Boolean =
+        originalSize <= maxOf(payloadSize * MAX_RATIO, MAX_ABSOLUTE)
+
+    fun percent(gain: Double): String =
+        String.format(java.util.Locale.US, "%d%%", Math.round(gain * 100))
+}
+
 object Transfer {
 
     /** One retry, and only after the other side says the finished file did not hash. */
@@ -117,6 +188,10 @@ object Transfer {
         file: File,
         name: String,
         sha: String,
+        originalName: String = name,
+        originalSha: String = sha,
+        originalSize: Long = file.length(),
+        compressed: Boolean = false,
         onProgress: (done: Long, total: Long, resumedFrom: Long) -> Unit = { _, _, _ -> },
     ): SendResult {
         var blocked = 0L
@@ -126,6 +201,7 @@ object Transfer {
         var ok = false
         while (attempt < MAX_ATTEMPTS) {
             attempt++
+            var retryWorthwhile = true
             connect().use { socket ->
                 socket.tcpNoDelay = true
                 socket.soTimeout = 600_000 // per read: any byte that arrives resets it
@@ -141,7 +217,8 @@ object Transfer {
                 resumedFrom = offset
                 val facts = socketFacts(socket)
                 val (blockedThis, elapsedThis) = sendOnce(
-                    out, session, file, name, sha, offset, facts, onProgress,
+                    out, session, file, name, sha, offset, facts,
+                    originalName, originalSha, originalSize, compressed, onProgress,
                 )
                 blocked += blockedThis
                 elapsed += elapsedThis
@@ -152,8 +229,11 @@ object Transfer {
                 }
                 val json = JSONObject(String(receipt.payload, Charsets.UTF_8))
                 ok = json.optBoolean("ok", false) && json.optString("sha256").equals(sha, ignoreCase = true)
+                // A receiver that knows another attempt cannot help says so, and then
+                // re-sending the same bytes would only cost the user time.
+                if (!ok && !json.optBoolean("restart", true)) retryWorthwhile = false
             }
-            if (ok) break
+            if (ok || !retryWorthwhile) break
         }
         return SendResult(ok, file.length(), resumedFrom, blocked, elapsed, attempt)
     }
@@ -268,7 +348,64 @@ object Transfer {
             return ReceiveResult(false, name, size, held, null, "the file did not match its hash and was discarded")
         }
 
+        val compressed = manifest.optBoolean("compressed", false)
+        val originalName = File(manifest.optString("original_name", name)).name.ifBlank { name }
+        val originalSha = manifest.optString("original_sha256", expectedSha).lowercase()
+        val originalSize = manifest.optLong("original_size", size)
         outDir.mkdirs()
+
+        if (compressed) {
+            // A payload that claims to expand further than this is refused before a
+            // single byte is written, so a small file cannot fill the disk.
+            if (!Compress.expansionAllowed(size, originalSize)) {
+                partials.clear(identity)
+                sendReceipt(out, session, false, size, actual, held, restart = false)
+                return ReceiveResult(
+                    false, originalName, size, held, null,
+                    "the sender claimed a payload would expand to ${mib(originalSize)}, which is refused",
+                )
+            }
+            onState("unpacking")
+            val unpacking = File(outDir, "$originalName.unpacking")
+            val recovered: String
+            val unpackedSize: Long
+            try {
+                unpackedSize = Compress.gunzip(part, unpacking, originalSize)
+                recovered = sha256(unpacking)
+            } catch (t: Throwable) {
+                // Keep the compressed payload: the user has something to recover from.
+                val kept = File(outDir, name)
+                part.renameTo(kept)
+                partials.clear(identity)
+                sendReceipt(out, session, false, size, actual, held, restart = false)
+                return ReceiveResult(
+                    false, originalName, size, held, kept,
+                    "the payload did not unpack (${t.message ?: t.javaClass.simpleName}); the compressed copy was kept as ${kept.name}",
+                )
+            }
+            if (unpackedSize != originalSize || recovered != originalSha) {
+                val kept = File(outDir, name)
+                part.renameTo(kept)
+                partials.clear(identity)
+                sendReceipt(out, session, false, size, actual, held, restart = false)
+                return ReceiveResult(
+                    false, originalName, size, held, kept,
+                    "the file unpacked to the wrong hash; the compressed copy was kept as ${kept.name}",
+                )
+            }
+            val target = File(outDir, originalName)
+            if (target.exists()) target.delete()
+            if (!unpacking.renameTo(target)) {
+                partials.clear(identity)
+                sendReceipt(out, session, false, size, actual, held, restart = false)
+                return ReceiveResult(false, originalName, size, held, null, "could not move the unpacked file into place")
+            }
+            part.delete()
+            partials.clear(identity)
+            sendReceipt(out, session, true, size, actual, held, originalSha)
+            return ReceiveResult(true, originalName, originalSize, held, target, "")
+        }
+
         val target = File(outDir, name)
         if (target.exists()) target.delete()
         if (!part.renameTo(target)) {
@@ -288,6 +425,8 @@ object Transfer {
         size: Long,
         sha: String,
         resumedFrom: Long,
+        originalSha: String = "",
+        restart: Boolean = true,
     ) {
         Wire.writeFrame(
             out,
@@ -299,7 +438,8 @@ object Transfer {
                 .put("size", size)
                 .put("sha256", sha)
                 .put("resumed_from", resumedFrom)
-                .put("restart", !ok)
+                .put("original_sha256", originalSha)
+                .put("restart", !ok && restart)
                 .toString()
                 .toByteArray(Charsets.UTF_8),
         )
@@ -338,6 +478,10 @@ object Transfer {
         sha: String,
         resumeFrom: Long,
         socketFacts: JSONObject,
+        originalName: String,
+        originalSha: String,
+        originalSize: Long,
+        compressed: Boolean,
         onProgress: (Long, Long, Long) -> Unit,
     ): Pair<Long, Long> {
         val started = System.nanoTime()
@@ -348,6 +492,10 @@ object Transfer {
             .put("sha256", sha)
             .put("offset", resumeFrom)
             .put("socket", socketFacts)
+            .put("compressed", compressed)
+            .put("original_name", originalName)
+            .put("original_sha256", originalSha)
+            .put("original_size", originalSize)
             .toString()
             .toByteArray(Charsets.UTF_8)
         Wire.writeFrame(out, session, Wire.FILE_INDEX_MANIFEST, Wire.INDEX_INITIATOR_FILE, manifest)

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Barid Spike</string>
+    <string name="app_name">Barid</string>
     <string name="idle">idle - press the button</string>
     <string name="action">Find the PC and send 100 MB</string>
     <string name="searching">looking for _barid._tcp on this network ...</string>

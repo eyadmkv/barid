@@ -11,8 +11,8 @@ android {
         applicationId = "com.barid.spike"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.6-spike"
+        versionCode = 7
+        versionName = "0.7-spike"
     }
 
     signingConfigs {

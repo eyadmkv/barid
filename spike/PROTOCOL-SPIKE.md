@@ -91,6 +91,14 @@ The initiator picks 16 bytes at random. Every frame in both directions carries i
 
 ## Golden vectors, and the cross-implementation test
 
+## Phone to phone
+
+Both phones run the same app, so both advertise and both browse. Each registers `_barid._tcp` with its own instance name (`Barid-<model>`) and its listener port in the SRV record, and each browses the same type and resolves what it finds, filtering out its own registration by name. Android's `NsdManager` delivers discovery on the main thread, resolves one service at a time, and expects a separate listener object per request; the app follows all three.
+
+One connection carries one file in one direction. The receiver keeps the partial, verifies the whole file, moves it into place, and answers with the receipt. There is no reply file between phones: that existed only to prove the direction was open against the desktop harness, which still sends one.
+
+Files land in the app's own storage while unfinished, then are published to `Downloads/Barid` through MediaStore once the hash matches, so the user finds them in the Files app. A network that isolates its clients, as most guest networks do, blocks both the multicast that carries discovery and the connection that would carry the file; nothing in the app can work around that, and the screen says so.
+
 ## Resuming an interrupted transfer
 
 A transfer that dies at 60 percent must continue from 60 percent on the next attempt, including after either side restarts. Nothing about the framing changes to do this: the sender asks one question first.
@@ -157,7 +165,7 @@ Both halves build in CI, because neither can be built in the development sandbox
 - Android APK: same workflow, `ubuntu-latest` runner with the preinstalled Android SDK, `gradle test` then `gradle assembleRelease`, artifact `barid-spike-android`. Signed with the one long-lived Barid release key (see below), so a new build installs over the previous one.
 - Cross-implementation check: `ubuntu-latest`, the Rust binary built and then driven by the Kotlin wire code over loopback.
 
-To try it: install the APK, run `barid-spike.exe` from a terminal on the Windows machine, and press the button in the app. Both sides print progress while it runs: the console shows the manifest as soon as it arrives and then bytes, percentage and rate every tenth of the file, and the phone shows the same in its one line. Both devices must be on the same network, and the network must pass multicast between them — many guest Wi-Fi networks do not, which is a discovery failure and not a code failure. If Windows asks whether to allow the app through the firewall, allow it on private networks; the listener port is chosen at run time, so a port-scoped rule cannot be relied on ([DECISIONS.md](../DECISIONS.md)).
+To try it with two phones: install the APK on both, open it on both, wait for each phone to appear in the other's list, tap the phone you are sending to, and send a file or the 100 MB test file. The receiving phone shows waiting, receiving with a percentage, verifying, and then where the file landed, which is Downloads/Barid in the Files app on Android 10 and later. To try it against the Windows console program instead, run `barid-spike.exe` from a terminal on the Windows machine; it is kept as a test harness and a CI target now, not as a product.
 
 ## The Android signing identity
 

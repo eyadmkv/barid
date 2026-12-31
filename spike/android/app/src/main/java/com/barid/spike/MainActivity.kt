@@ -200,121 +200,236 @@ class MainActivity : Activity() {
         var phase = "starting"
         var receivedTarget: File? = null
         try {
-            phase = "generating the 100 MiB file"
+            phase = "reading the 100 MiB file"
             val source = File(cacheDir, "barid-send.bin")
             val startedGenerating = System.currentTimeMillis()
-            val (sourceSha, sourceSize) = generateFile(source) { done, total ->
-                if (done == total || done % (total / 10) < Wire.CHUNK_SIZE) {
-                    progress(host, port, "generating", done, total, startedGenerating)
-                }
-            }
-            Log.i(TAG, "generated ${source.length()} bytes sha256=$sourceSha")
-
-            phase = "connecting to $host:$port"
-            Socket().use { socket ->
-                // A 130 Mbps link at a 279 ms round trip needs about 4.5 MB in flight
-                // to be bandwidth-bound rather than window-bound, so ask for that order
-                // of magnitude. What the kernel grants is logged after connect.
-                socket.sendBufferSize = 4 * 1024 * 1024
-                socket.receiveBufferSize = 4 * 1024 * 1024
-                socket.connect(InetSocketAddress(host, port), 10_000)
-                socket.soTimeout = 300_000
-                socket.tcpNoDelay = true
-                socket.keepAlive = true
-                Log.i(TAG, "connected to $host:$port from ${socket.localAddress}")
-                // What the OS actually granted, which is not always what was asked for.
-                Log.i(
-                    TAG,
-                    "socket buffers: send=${socket.sendBufferSize} receive=${socket.receiveBufferSize} " +
-                        "nodelay=${socket.tcpNoDelay}",
-                )
-
-                val out = BufferedOutputStream(socket.getOutputStream(), Wire.CHUNK_SIZE)
-                val input = BufferedInputStream(socket.getInputStream(), Wire.CHUNK_SIZE)
-                val session = ByteArray(16).also { SecureRandom().nextBytes(it) }
-
-                // The granted numbers travel to the laptop inside the manifest, so one
-                // screen shows both ends and nobody has to read logcat to see this side.
-                val socketFacts = JSONObject()
-                    .put("send_buffer", socket.sendBufferSize)
-                    .put("receive_buffer", socket.receiveBufferSize)
-                    .put("nodelay", socket.tcpNoDelay)
-
-                phase = "sending the manifest"
-                val sendTiming = sendFile(out, session, Wire.INDEX_INITIATOR_FILE, source.name, source, sourceSha, socketFacts) { done, total, started ->
-                    progress(host, port, "sending", done, total, started)
-                }
-
-                phase = "waiting for the receipt"
-                val receipt = Wire.readFrame(input)
-                if (receipt.fileIndex != Wire.FILE_INDEX_RECEIPT) {
-                    throw IllegalStateException("expected a receipt, got file index ${receipt.fileIndex}")
-                }
-                val receiptJson = JSONObject(String(receipt.payload, Charsets.UTF_8))
-                val remoteSha = receiptJson.optString("sha256")
-                val sentOk = receiptJson.optBoolean("ok", false) &&
-                    remoteSha.equals(sourceSha, ignoreCase = true)
-                Log.i(TAG, "receipt says ${receiptJson}")
-
-                phase = "waiting for the reply manifest"
-                val manifest = Wire.readFrame(input)
-                if (manifest.fileIndex != Wire.FILE_INDEX_MANIFEST) {
-                    throw IllegalStateException("expected a manifest, got file index ${manifest.fileIndex}")
-                }
-                val manifestJson = JSONObject(String(manifest.payload, Charsets.UTF_8))
-                val name = manifestJson.getString("name")
-                val size = manifestJson.getLong("size")
-                val expectedSha = manifestJson.getString("sha256")
-                val target = File(cacheDir, "received-" + File(name).name)
-                receivedTarget = target
-                Log.i(TAG, "incoming $name $size bytes sha256=$expectedSha")
-
-                phase = "receiving the file back"
-                val digest = MessageDigest.getInstance("SHA-256")
-                var written = 0L
-                var expectedIndex = 0
-                val startedReceiving = System.currentTimeMillis()
-                FileOutputStream(target).use { fileOut ->
-                    while (written < size) {
-                        val frame = Wire.readFrame(input)
-                        if (frame.fileIndex != Wire.INDEX_RESPONDER_FILE) {
-                            throw IllegalStateException("unexpected file index ${frame.fileIndex}")
-                        }
-                        if (frame.chunkIndex != expectedIndex) {
-                            throw IllegalStateException("out of order chunk ${frame.chunkIndex}")
-                        }
-                        fileOut.write(frame.payload)
-                        digest.update(frame.payload)
-                        written += frame.payload.size
-                        expectedIndex++
-                        if (written == size || written % (size / 10) < Wire.CHUNK_SIZE) {
-                            progress(host, port, "receiving", written, size, startedReceiving)
-                        }
+            // The content is deterministic, so a file left from an earlier attempt is
+            // the same file: hash it instead of generating 100 MiB again.
+            val (sourceSha, sourceSize) = if (source.length() == SEND_BYTES) {
+                hashFile(source) { done, total ->
+                    if (done == total || done % (total / 10) < Wire.CHUNK_SIZE) {
+                        progress(host, port, "hashing", done, total, startedGenerating)
                     }
                 }
-                val actualSha = Wire.hex(digest.digest())
-                val receivedOk = written == size && actualSha.equals(expectedSha, ignoreCase = true)
-
-                val line = buildString {
-                    append("FOUND $host:$port")
-                    append(" - SENT ${mib(sourceSize)} ")
-                    append(if (sentOk) "hash ok" else "hash MISMATCH")
-                    append(" - RECEIVED ${mib(size)} ")
-                    append(if (receivedOk) "hash ok" else "hash MISMATCH")
-                    append(if (sentOk && receivedOk) " - HASHES MATCH" else " - HASHES DO NOT MATCH")
-                    append(
-                        String.format(
-                            Locale.US,
-                            " - send blocked %.1fs of %.1fs",
-                            sendTiming.first / 1e9,
-                            sendTiming.second / 1e9,
-                        )
-                    )
+            } else {
+                generateFile(source) { done, total ->
+                    if (done == total || done % (total / 10) < Wire.CHUNK_SIZE) {
+                        progress(host, port, "generating", done, total, startedGenerating)
+                    }
                 }
-                Log.i(TAG, line)
-                setStatus(line)
-                finishOk()
             }
+            Log.i(TAG, "source ${source.length()} bytes sha256=$sourceSha")
+
+            var finalLine: String? = null
+            // One retry, and only for the case where the receiver says the finished
+            // file does not hash: then it starts again from zero rather than resuming.
+            for (attempt in 1..2) {
+                var restart = false
+                phase = "connecting to $host:$port"
+                Socket().use { socket ->
+                    // A 130 Mbps link at a 279 ms round trip needs about 4.5 MB in flight
+                    // to be bandwidth-bound rather than window-bound, so ask for that order
+                    // of magnitude. What the kernel grants is logged after connect.
+                    socket.sendBufferSize = 4 * 1024 * 1024
+                    socket.receiveBufferSize = 4 * 1024 * 1024
+                    socket.connect(InetSocketAddress(host, port), 10_000)
+                    // Per read, not per transfer: any byte that arrives resets it, so a
+                    // slow link that keeps moving never trips it.
+                    socket.soTimeout = 600_000
+                    socket.tcpNoDelay = true
+                    socket.keepAlive = true
+                    Log.i(TAG, "connected to $host:$port from ${socket.localAddress}")
+                    // What the OS actually granted, which is not always what was asked for.
+                    Log.i(
+                        TAG,
+                        "socket buffers: send=${socket.sendBufferSize} receive=${socket.receiveBufferSize} " +
+                            "nodelay=${socket.tcpNoDelay}",
+                    )
+
+                    val out = BufferedOutputStream(socket.getOutputStream(), Wire.CHUNK_SIZE)
+                    val input = BufferedInputStream(socket.getInputStream(), Wire.CHUNK_SIZE)
+                    val session = ByteArray(16).also { SecureRandom().nextBytes(it) }
+
+                    // The granted numbers travel to the laptop inside the manifest, so one
+                    // screen shows both ends and nobody has to read logcat to see this side.
+                    val socketFacts = JSONObject()
+                        .put("send_buffer", socket.sendBufferSize)
+                        .put("receive_buffer", socket.receiveBufferSize)
+                        .put("nodelay", socket.tcpNoDelay)
+
+                    // Ask what the other side already holds for this file identity before
+                    // sending anything, so an interrupted transfer continues.
+                    phase = "asking where to resume"
+                    Wire.writeFrame(
+                        out,
+                        session,
+                        Wire.FILE_INDEX_RESUME,
+                        Wire.INDEX_INITIATOR_FILE,
+                        JSONObject()
+                            .put("sha256", sourceSha)
+                            .put("size", sourceSize)
+                            .put("name", source.name)
+                            .toString()
+                            .toByteArray(Charsets.UTF_8),
+                    )
+                    out.flush()
+                    val answer = Wire.readFrame(input)
+                    val offered = if (answer.fileIndex == Wire.FILE_INDEX_RESUME) {
+                        JSONObject(String(answer.payload, Charsets.UTF_8)).optLong("offset", 0L)
+                    } else {
+                        0L
+                    }
+                    val resumeFrom = if (attempt == 1) {
+                        (offered / Wire.CHUNK_SIZE * Wire.CHUNK_SIZE).coerceIn(0L, sourceSize)
+                    } else {
+                        0L
+                    }
+                    Log.i(TAG, "resume: the other side holds $offered bytes, starting at $resumeFrom")
+
+                    phase = "sending the manifest"
+                    val sendTiming = sendFile(
+                        out, session, Wire.INDEX_INITIATOR_FILE, source.name, source, sourceSha,
+                        socketFacts, resumeFrom,
+                    ) { done, total, started ->
+                        progress(host, port, "sending", done, total, started, resumeFrom)
+                    }
+
+                    phase = "waiting for the receipt"
+                    val receipt = Wire.readFrame(input)
+                    if (receipt.fileIndex != Wire.FILE_INDEX_RECEIPT) {
+                        throw IllegalStateException("expected a receipt, got file index ${receipt.fileIndex}")
+                    }
+                    val receiptJson = JSONObject(String(receipt.payload, Charsets.UTF_8))
+                    val remoteSha = receiptJson.optString("sha256")
+                    val sentOk = receiptJson.optBoolean("ok", false) &&
+                        remoteSha.equals(sourceSha, ignoreCase = true)
+                    Log.i(TAG, "receipt says $receiptJson")
+                    if (!sentOk) {
+                        if (attempt == 1) {
+                            Log.i(TAG, "the other side rejected the file, restarting from zero")
+                            setStatus("hash mismatch at the other end - restarting from zero")
+                            restart = true
+                            return@use
+                        }
+                        throw IllegalStateException("the other side rejected the file twice")
+                    }
+
+                    phase = "waiting for the reply manifest"
+                    var next = Wire.readFrame(input)
+                    // The other side may ask us the same question before it sends.
+                    if (next.fileIndex == Wire.FILE_INDEX_RESUME) {
+                        val asked = JSONObject(String(next.payload, Charsets.UTF_8))
+                        val askedName = asked.optString("name")
+                        val askedSize = asked.optLong("size", 0L)
+                        val askedSha = asked.optString("sha256")
+                        val askedIdentity = identityFor(askedSha, askedName, askedSize)
+                        val held = partialOffset(askedIdentity).coerceAtMost(askedSize)
+                        Wire.writeFrame(
+                            out,
+                            session,
+                            Wire.FILE_INDEX_RESUME,
+                            Wire.INDEX_RESPONDER_FILE,
+                            JSONObject()
+                                .put("identity", askedIdentity)
+                                .put("offset", held)
+                                .put("size", askedSize)
+                                .put("name", askedName)
+                                .toString()
+                                .toByteArray(Charsets.UTF_8),
+                        )
+                        out.flush()
+                        next = Wire.readFrame(input)
+                    }
+                    if (next.fileIndex != Wire.FILE_INDEX_MANIFEST) {
+                        throw IllegalStateException("expected the reply manifest, got file index ${next.fileIndex}")
+                    }
+                    val manifestJson = JSONObject(String(next.payload, Charsets.UTF_8))
+                    val name = manifestJson.getString("name")
+                    val size = manifestJson.getLong("size")
+                    val expectedSha = manifestJson.getString("sha256")
+                    val identity = identityFor(expectedSha, name, size)
+                    val held = partialOffset(identity).coerceAtMost(size)
+                    val target = File(cacheDir, "received-" + File(name).name)
+                    Log.i(TAG, "incoming $name $size bytes sha256=$expectedSha, we hold $held")
+
+                    phase = "receiving the file back"
+                    val partial = partialFile(identity)
+                    partial.parentFile?.mkdirs()
+                    var written = held
+                    var expectedIndex = (held / Wire.CHUNK_SIZE).toInt()
+                    val startedReceiving = System.currentTimeMillis()
+                    java.io.RandomAccessFile(partial, "rw").use { fileOut ->
+                        fileOut.setLength(held)
+                        fileOut.seek(held)
+                        while (written < size) {
+                            val frame = Wire.readFrame(input)
+                            if (frame.fileIndex != Wire.INDEX_RESPONDER_FILE) {
+                                throw IllegalStateException("unexpected file index ${frame.fileIndex}")
+                            }
+                            if (frame.chunkIndex != expectedIndex) {
+                                throw IllegalStateException("out of order chunk ${frame.chunkIndex}")
+                            }
+                            fileOut.write(frame.payload)
+                            written += frame.payload.size
+                            expectedIndex++
+                            if (written == size || written % (size / 10) < Wire.CHUNK_SIZE) {
+                                writePartialMeta(identity, written)
+                                progress(host, port, "receiving", written, size, startedReceiving, held)
+                            }
+                        }
+                    }
+                    // The hash covers the whole file on disk, prefix included.
+                    val actualSha = hashFile(partial).first
+                    val receivedOk = written == size && actualSha.equals(expectedSha, ignoreCase = true)
+                    if (receivedOk) {
+                        if (target.exists()) target.delete()
+                        if (partial.renameTo(target)) {
+                            deletePartialMeta(identity)
+                            receivedTarget = target
+                        } else {
+                            throw IllegalStateException("could not move the finished file into place")
+                        }
+                    } else {
+                        // Never present a file that does not hash; the next attempt
+                        // starts this one from zero.
+                        partial.delete()
+                        deletePartialMeta(identity)
+                        Log.i(TAG, "the reply file did not hash, discarded")
+                    }
+
+                    val line = buildString {
+                        append("FOUND $host:$port")
+                        if (resumeFrom > 0) {
+                            append(
+                                String.format(
+                                    Locale.US,
+                                    " - RESUMED from %s (%d%%)",
+                                    mib(resumeFrom),
+                                    resumeFrom * 100 / sourceSize.coerceAtLeast(1),
+                                )
+                            )
+                        }
+                        append(" - SENT ${mib(sourceSize)} ")
+                        append(if (sentOk) "hash ok" else "hash MISMATCH")
+                        append(" - RECEIVED ${mib(size)} ")
+                        append(if (receivedOk) "hash ok" else "hash MISMATCH")
+                        append(if (sentOk && receivedOk) " - HASHES MATCH" else " - HASHES DO NOT MATCH")
+                        append(
+                            String.format(
+                                Locale.US,
+                                " - send blocked %.1fs of %.1fs",
+                                sendTiming.first / 1e9,
+                                sendTiming.second / 1e9,
+                            )
+                        )
+                    }
+                    Log.i(TAG, line)
+                    finalLine = line
+                }
+                if (!restart) break
+            }
+            setStatus(finalLine ?: "finished")
+            finishOk()
         } catch (t: Throwable) {
             // A half-received file must not be left behind looking like a real one.
             receivedTarget?.delete()
@@ -332,6 +447,7 @@ class MainActivity : Activity() {
         source: File,
         sha: String,
         socketFacts: JSONObject,
+        resumeFrom: Long,
         onProgress: (Long, Long, Long) -> Unit,
     ): Pair<Long, Long> {
         val sendStarted = System.nanoTime()
@@ -341,6 +457,7 @@ class MainActivity : Activity() {
             .put("size", source.length())
             .put("sha256", sha)
             .put("socket", socketFacts)
+            .put("offset", resumeFrom)
             .toString()
             .toByteArray(Charsets.UTF_8)
         Wire.writeFrame(out, session, Wire.FILE_INDEX_MANIFEST, fileIndex, manifest)
@@ -349,9 +466,15 @@ class MainActivity : Activity() {
         val total = source.length()
         val buffer = ByteArray(Wire.CHUNK_SIZE)
         val started = System.currentTimeMillis()
-        var sent = 0L
-        var index = 0
+        var sent = resumeFrom
+        var index = (resumeFrom / Wire.CHUNK_SIZE).toInt()
         FileInputStream(source).use { fileInput ->
+            var toSkip = resumeFrom
+            while (toSkip > 0) {
+                val skipped = fileInput.skip(toSkip)
+                if (skipped <= 0) throw IllegalStateException("could not skip to the resume point")
+                toSkip -= skipped
+            }
             while (true) {
                 var offset = 0
                 while (offset < buffer.size) {
@@ -375,9 +498,65 @@ class MainActivity : Activity() {
         out.flush()
         blockedNanos += System.nanoTime() - flushStarted
         Log.i(TAG, String.format(Locale.US,
-            "send: %.1fs wall, %.1fs blocked in socket writes",
-            (System.nanoTime() - sendStarted) / 1e9, blockedNanos / 1e9))
+            "send: %.1fs wall, %.1fs blocked in socket writes, resumed from %d",
+            (System.nanoTime() - sendStarted) / 1e9, blockedNanos / 1e9, resumeFrom))
         return blockedNanos to (System.nanoTime() - sendStarted)
+    }
+
+    /** Content hash plus size, so a rename does not lose the partial file. */
+    private fun identityFor(sha256: String, name: String, size: Long): String {
+        if (sha256.isNotBlank()) return sha256.lowercase() + "-" + size
+        val digest = MessageDigest.getInstance("SHA-256").digest(name.toByteArray(Charsets.UTF_8))
+        return "name-" + Wire.hex(digest).substring(0, 32) + "-" + size
+    }
+
+    // filesDir, not cacheDir: the system may clear the cache under storage pressure,
+    // and a partial that disappears is a transfer that starts over.
+    private fun partialFile(identity: String): File = File(File(filesDir, ".barid-partial"), "$identity.part")
+
+    private fun partialMeta(identity: String): File = File(File(filesDir, ".barid-partial"), "$identity.json")
+
+    /** Whole chunks of this file we already hold, from the file and its metadata. */
+    private fun partialOffset(identity: String): Long {
+        val onDisk = partialFile(identity).length()
+        val recorded = try {
+            JSONObject(partialMeta(identity).readText()).optLong("bytes", 0L)
+        } catch (t: Throwable) {
+            0L
+        }
+        val held = minOf(onDisk, recorded)
+        return held / Wire.CHUNK_SIZE * Wire.CHUNK_SIZE
+    }
+
+    private fun writePartialMeta(identity: String, bytes: Long) {
+        try {
+            val meta = partialMeta(identity)
+            meta.parentFile?.mkdirs()
+            meta.writeText(JSONObject().put("bytes", bytes).toString())
+        } catch (t: Throwable) {
+            Log.w(TAG, "could not record the partial's length", t)
+        }
+    }
+
+    private fun deletePartialMeta(identity: String) {
+        partialMeta(identity).delete()
+    }
+
+    private fun hashFile(file: File, onProgress: (Long, Long) -> Unit = { _, _ -> }): Pair<String, Long> {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val total = file.length()
+        val buffer = ByteArray(Wire.CHUNK_SIZE)
+        var read = 0L
+        FileInputStream(file).use { input ->
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+                read += n
+                onProgress(read, total)
+            }
+        }
+        return Wire.hex(digest.digest()) to read
     }
 
     /** Writes SEND_BYTES of generated data and returns (sha256 hex, byte count). */
@@ -404,15 +583,29 @@ class MainActivity : Activity() {
         return Wire.hex(digest.digest()) to written
     }
 
-    private fun progress(host: String, port: Int, label: String, done: Long, total: Long, startedAt: Long) {
+    private fun progress(
+        host: String,
+        port: Int,
+        label: String,
+        done: Long,
+        total: Long,
+        startedAt: Long,
+        resumedFrom: Long = 0L,
+    ) {
         val percent = if (total > 0) done * 100 / total else 0
         val seconds = (System.currentTimeMillis() - startedAt) / 1000.0
-        val rate = if (seconds > 0.2) done / (1024.0 * 1024.0) / seconds else 0.0
+        val moved = (done - resumedFrom).coerceAtLeast(0)
+        val rate = if (seconds > 0.2) moved / (1024.0 * 1024.0) / seconds else 0.0
+        val resumed = if (resumedFrom > 0 && total > 0) {
+            String.format(Locale.US, ", resumed from %s (%d%%)", mib(resumedFrom), resumedFrom * 100 / total)
+        } else {
+            ""
+        }
         setStatus(
             String.format(
                 Locale.US,
-                "FOUND %s:%d - %s %d%% (%s of %s, %.1f MiB/s)",
-                host, port, label, percent, mib(done), mib(total), rate,
+                "FOUND %s:%d - %s %d%% (%s of %s, %.1f MiB/s%s)",
+                host, port, label, percent, mib(done), mib(total), rate, resumed,
             )
         )
     }

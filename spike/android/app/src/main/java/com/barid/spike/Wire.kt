@@ -19,6 +19,8 @@ object Wire {
     const val FILE_INDEX_MANIFEST = -1
     /** 0xFFFFFFFE: the receiver's receipt for what it wrote. */
     const val FILE_INDEX_RECEIPT = -2
+    /** 0xFFFFFFFD: resume negotiation, both directions. */
+    const val FILE_INDEX_RESUME = -3
     /** The initiator's own file. */
     const val INDEX_INITIATOR_FILE = 0
     /** The responder's file. */

@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::env;
 use std::fs::{self, File};
-use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::io::{self, BufReader, BufWriter, Read, Seek, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -34,6 +34,12 @@ const SERVICE_TYPE: &str = "_barid._tcp.local.";
 const FILE_INDEX_MANIFEST: u32 = u32::MAX;
 /// `chunk_index` value reserved for the receiver's receipt frame.
 const FILE_INDEX_RECEIPT: u32 = u32::MAX - 1;
+/// `file_index` value reserved for a resume negotiation frame. Sent by a sender
+/// before its manifest ("what do you already hold for this identity?") and
+/// answered by the receiver with the byte offset it can resume from.
+const FILE_INDEX_RESUME: u32 = u32::MAX - 2;
+/// Where unfinished transfers live, so a later attempt finds them.
+const PARTIAL_DIR: &str = ".barid-partial";
 /// File index the initiator uses; the responder's own file is index 1.
 const INDEX_INITIATOR_FILE: u32 = 0;
 const INDEX_RESPONDER_FILE: u32 = 1;
@@ -136,6 +142,95 @@ fn safe_file_name(raw: &str) -> String {
     }
 }
 
+/// A file's identity has to survive a rename, so it is the content hash plus the
+/// size when the hash is known, and the name plus the size when it is not. The
+/// sender always knows its own hash before it sends, so the fallback only covers
+/// a peer that predates the resume frame.
+fn identity_for(sha256: Option<&str>, name: &str, size: u64) -> String {
+    match sha256.map(str::trim).filter(|sha| !sha.is_empty()) {
+        Some(sha) => format!("{}-{size}", sha.to_ascii_lowercase()),
+        None => {
+            let digest: [u8; 32] = Sha256::digest(name.as_bytes()).into();
+            format!("name-{}-{size}", &hex(&digest)[..32])
+        }
+    }
+}
+
+fn partial_paths(out_dir: &Path, identity: &str) -> (PathBuf, PathBuf) {
+    let dir = out_dir.join(PARTIAL_DIR);
+    (
+        dir.join(format!("{identity}.part")),
+        dir.join(format!("{identity}.json")),
+    )
+}
+
+/// How many whole chunks of this file we already hold. Whichever of the file
+/// length and the recorded length is smaller wins, so a crash between the write
+/// and the metadata update can never claim bytes that are not there.
+fn partial_offset(out_dir: &Path, identity: &str) -> u64 {
+    let (part, meta) = partial_paths(out_dir, identity);
+    let on_disk = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    let recorded = fs::read(&meta)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|json| json["bytes"].as_u64())
+        .unwrap_or(0);
+    let held = on_disk.min(recorded);
+    (held / CHUNK_SIZE as u64) * CHUNK_SIZE as u64
+}
+
+fn write_partial_meta(
+    out_dir: &Path,
+    identity: &str,
+    name: &str,
+    size: u64,
+    sha256: &str,
+    bytes: u64,
+) -> io::Result<()> {
+    let (_, meta) = partial_paths(out_dir, identity);
+    if let Some(parent) = meta.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let body = json!({
+        "name": name,
+        "size": size,
+        "sha256": sha256,
+        "bytes": bytes,
+    });
+    fs::write(meta, serde_json::to_vec(&body)?)
+}
+
+/// Answer "what do you already hold for this identity?" without touching the wire
+/// format: the payload is JSON in both directions.
+fn answer_resume(query: &Frame, out_dir: &Path) -> io::Result<Value> {
+    let asked: Value = serde_json::from_slice(&query.payload).map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("resume query is not valid JSON: {e}"),
+        )
+    })?;
+    let name = safe_file_name(asked["name"].as_str().unwrap_or(""));
+    let size = asked["size"].as_u64().unwrap_or(0);
+    let sha = asked["sha256"].as_str().unwrap_or("");
+    let identity = identity_for(Some(sha), &name, size);
+    let offset = if size == 0 {
+        0
+    } else {
+        partial_offset(out_dir, &identity).min(size)
+    };
+    println!(
+        "          resume: peer asks about {name} ({size} bytes), we hold {} ({:.0}%)",
+        human_size(offset),
+        if size == 0 { 0.0 } else { offset as f64 * 100.0 / size as f64 }
+    );
+    Ok(json!({
+        "identity": identity,
+        "offset": offset,
+        "size": size,
+        "name": name,
+    }))
+}
+
 struct Received {
     session: [u8; 16],
     name: String,
@@ -144,10 +239,12 @@ struct Received {
     path: PathBuf,
     network_time: Duration,
     disk_time: Duration,
+    resumed_from: u64,
+    /// False when the whole-file hash did not match, which throws the partial away.
+    ok: bool,
 }
 
-fn receive_file(r: &mut impl Read, out_dir: &Path) -> io::Result<Received> {
-    let manifest = read_frame(r)?;
+fn receive_file(r: &mut impl Read, out_dir: &Path, manifest: Frame) -> io::Result<Received> {
     if manifest.file_index != FILE_INDEX_MANIFEST {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -195,79 +292,103 @@ fn receive_file(r: &mut impl Read, out_dir: &Path) -> io::Result<Received> {
         );
     }
 
-    fs::create_dir_all(out_dir)?;
-    let path = out_dir.join(&name);
-    let mut file = File::create(&path)?;
+    // Our own partial store is the authority on how much we hold; the sender was
+    // told that number in the resume answer, so a disagreement is a protocol fault
+    // and not something to paper over.
+    let identity = identity_for(Some(&expected_sha), &name, size);
+    let held = partial_offset(out_dir, &identity).min(size);
+    let claimed = manifest_json["offset"].as_u64().unwrap_or(0);
+    if claimed != held {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("sender says it resumes at {claimed} but we hold {held}"),
+        ));
+    }
+    let (part, meta) = partial_paths(out_dir, &identity);
+    if let Some(parent) = part.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .read(true)
+        .open(&part)?;
+    file.set_len(held)?;
+    if held > 0 {
+        file.seek(io::SeekFrom::Start(held))?;
+        println!("          resuming from {}", human_size(held));
+    }
 
     let started = SystemTime::now();
     let step = (size / 10).max(1);
-    let mut next_report = step;
+    let mut next_report = held + step;
     let mut network_time = Duration::ZERO;
     let mut disk_time = Duration::ZERO;
 
-    let mut hasher = Sha256::new();
-    let mut written: u64 = 0;
-    let mut expected_chunk: u32 = 0;
+    let mut written: u64 = held;
+    let mut expected_chunk: u32 = (held / CHUNK_SIZE as u64) as u32;
 
-    // A failed transfer must not leave a half-written file behind pretending to be one.
     let outcome: io::Result<()> = (|| {
-    while written < size {
-        let network_started = Instant::now();
-        let frame = read_frame(r)?;
-        network_time += network_started.elapsed();
-        if frame.file_index != INDEX_INITIATOR_FILE {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("unexpected file index {} during transfer", frame.file_index),
-            ));
-        }
-        if frame.chunk_index != expected_chunk {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!(
-                    "out of order chunk: expected {expected_chunk}, got {}",
-                    frame.chunk_index
-                ),
-            ));
-        }
-        if frame.payload.is_empty() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "empty data frame",
-            ));
-        }
-        hasher.update(&frame.payload);
-        let disk_started = Instant::now();
-        file.write_all(&frame.payload)?;
-        disk_time += disk_started.elapsed();
-        written += frame.payload.len() as u64;
-        expected_chunk += 1;
+        while written < size {
+            let network_started = Instant::now();
+            let frame = read_frame(r)?;
+            network_time += network_started.elapsed();
+            if frame.file_index != INDEX_INITIATOR_FILE {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("unexpected file index {} during transfer", frame.file_index),
+                ));
+            }
+            if frame.chunk_index != expected_chunk {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "out of order chunk: expected {expected_chunk}, got {}",
+                        frame.chunk_index
+                    ),
+                ));
+            }
+            if frame.payload.is_empty() {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "empty data frame"));
+            }
+            let disk_started = Instant::now();
+            file.write_all(&frame.payload)?;
+            disk_time += disk_started.elapsed();
+            written += frame.payload.len() as u64;
+            expected_chunk += 1;
 
-        if written >= next_report || written == size {
-            let elapsed = started.elapsed().map(|d| d.as_secs_f64()).unwrap_or(0.0);
-            let rate = if elapsed > 0.0 {
-                written as f64 / (1024.0 * 1024.0) / elapsed
-            } else {
-                0.0
-            };
-            println!(
-                "  receiving {:>3}%  {} of {}  ({:.1} MiB/s)",
-                written * 100 / size.max(1),
-                human_size(written),
-                human_size(size),
-                rate
-            );
-            while next_report <= written && next_report < size {
-                next_report += step;
+            if written >= next_report || written == size {
+                let elapsed = started.elapsed().map(|d| d.as_secs_f64()).unwrap_or(0.0);
+                let rate = if elapsed > 0.0 {
+                    (written - held) as f64 / (1024.0 * 1024.0) / elapsed
+                } else {
+                    0.0
+                };
+                println!(
+                    "  receiving {:>3}%  {} of {}  ({:.1} MiB/s)",
+                    written * 100 / size.max(1),
+                    human_size(written),
+                    human_size(size),
+                    rate
+                );
+                while next_report <= written && next_report < size {
+                    next_report += step;
+                }
             }
         }
-    }
-    Ok(())
+        Ok(())
     })();
 
     if let Err(error) = outcome {
+        // A drop is not a failure of the file: keep what we have so the next
+        // attempt resumes instead of starting over.
         drop(file);
-        let _ = fs::remove_file(&path);
+        let _ = write_partial_meta(out_dir, &identity, &name, size, &expected_sha, written);
+        println!(
+            "          kept {} for the next attempt ({error})",
+            human_size(written)
+        );
         return Err(error);
     }
 
@@ -275,20 +396,50 @@ fn receive_file(r: &mut impl Read, out_dir: &Path) -> io::Result<Received> {
     drop(file);
 
     if written != size {
+        let _ = write_partial_meta(out_dir, &identity, &name, size, &expected_sha, written);
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("received {written} bytes, manifest said {size}"),
         ));
     }
 
-    let actual: [u8; 32] = hasher.finalize().into();
-    let actual_hex = hex(&actual);
-    if actual_hex != expected_sha {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("file hash mismatch: got {actual_hex}, manifest said {expected_sha}"),
-        ));
+    // The hash is over the whole file on disk, prefix included, not over the
+    // chunks that happened to arrive in this attempt.
+    let mut hasher = Sha256::new();
+    {
+        let mut whole = File::open(&part)?;
+        io::copy(&mut whole, &mut hasher)?;
     }
+    let actual_hex = hex(&hasher.finalize());
+
+    if actual_hex != expected_sha {
+        // A resumed file that does not match is thrown away rather than kept, and
+        // the sender is told to start again from zero.
+        let _ = fs::remove_file(&part);
+        let _ = fs::remove_file(&meta);
+        println!(
+            "          hash mismatch after resuming from {}: got {actual_hex}, manifest said {expected_sha}",
+            human_size(held)
+        );
+        return Ok(Received {
+            session: manifest.session,
+            name,
+            size,
+            sha256: actual_hex,
+            path: PathBuf::new(),
+            network_time,
+            disk_time,
+            resumed_from: held,
+            ok: false,
+        });
+    }
+
+    let path = out_dir.join(&name);
+    if path.exists() {
+        fs::remove_file(&path)?;
+    }
+    fs::rename(&part, &path)?;
+    let _ = fs::remove_file(&meta);
 
     Ok(Received {
         session: manifest.session,
@@ -298,35 +449,78 @@ fn receive_file(r: &mut impl Read, out_dir: &Path) -> io::Result<Received> {
         path,
         network_time,
         disk_time,
+        resumed_from: held,
+        ok: true,
     })
 }
 
+/// Sends one file, asking the peer first what it already holds so a second
+/// attempt continues instead of restarting.
 fn send_file(
     w: &mut impl Write,
+    r: &mut impl Read,
     session: &[u8; 16],
     file_index: u32,
     name: &str,
     data: &[u8],
-) -> io::Result<String> {
+) -> io::Result<(String, u64)> {
     let digest: [u8; 32] = Sha256::digest(data).into();
     let sha = hex(&digest);
+
+    let query = json!({ "sha256": sha, "size": data.len(), "name": name });
+    write_frame(
+        w,
+        session,
+        FILE_INDEX_RESUME,
+        file_index,
+        &serde_json::to_vec(&query).map_err(io::Error::other)?,
+    )?;
+    w.flush()?;
+    let answer = read_frame(r)?;
+    let offset = if answer.file_index == FILE_INDEX_RESUME {
+        let json: Value = serde_json::from_slice(&answer.payload).unwrap_or(Value::Null);
+        let asked = json["offset"].as_u64().unwrap_or(0).min(data.len() as u64);
+        (asked / CHUNK_SIZE as u64) * CHUNK_SIZE as u64
+    } else {
+        0
+    };
+    if offset > 0 {
+        println!("          peer holds {} of this file, resuming", human_size(offset));
+    }
+
     let manifest = json!({
         "name": name,
         "size": data.len(),
         "sha256": sha,
+        "offset": offset,
     });
     let manifest_bytes = serde_json::to_vec(&manifest).map_err(io::Error::other)?;
     write_frame(w, session, FILE_INDEX_MANIFEST, file_index, &manifest_bytes)?;
 
     for (index, chunk) in data.chunks(CHUNK_SIZE).enumerate() {
-        write_frame(w, session, file_index, index as u32, chunk)?;
+        if (index as u64) * CHUNK_SIZE as u64 >= offset {
+            write_frame(w, session, file_index, index as u32, chunk)?;
+        }
     }
     w.flush()?;
-    Ok(sha)
+    Ok((sha, offset))
 }
 
-fn send_receipt(w: &mut impl Write, session: &[u8; 16], size: u64, sha256: &str) -> io::Result<()> {
-    let receipt = json!({ "ok": true, "size": size, "sha256": sha256 });
+fn send_receipt(
+    w: &mut impl Write,
+    session: &[u8; 16],
+    size: u64,
+    sha256: &str,
+    resumed_from: u64,
+    ok: bool,
+) -> io::Result<()> {
+    let receipt = json!({
+        "ok": ok,
+        "size": size,
+        "sha256": sha256,
+        "resumed_from": resumed_from,
+        "restart": !ok,
+    });
     let bytes = serde_json::to_vec(&receipt).map_err(io::Error::other)?;
     write_frame(w, session, FILE_INDEX_RECEIPT, 0, &bytes)?;
     w.flush()
@@ -381,12 +575,50 @@ fn handle_connection(stream: TcpStream, out_dir: &Path) -> Result<(), Box<dyn st
     let mut reader = BufReader::with_capacity(CHUNK_SIZE, stream.try_clone()?);
     let mut writer = BufWriter::with_capacity(CHUNK_SIZE, stream.try_clone()?);
 
+    // A sender that supports resume asks before it sends anything. Answer it and
+    // then read the manifest that follows; a sender that does not ask goes
+    // straight to its manifest, which is what the first frame is in that case.
+    let first = read_frame(&mut reader)?;
+    let manifest = if first.file_index == FILE_INDEX_RESUME {
+        let answer = answer_resume(&first, out_dir)?;
+        write_frame(
+            &mut writer,
+            &first.session,
+            FILE_INDEX_RESUME,
+            0,
+            &serde_json::to_vec(&answer).map_err(io::Error::other)?,
+        )?;
+        writer.flush()?;
+        read_frame(&mut reader)?
+    } else {
+        first
+    };
+
     let started = SystemTime::now();
-    let received = receive_file(&mut reader, out_dir)?;
+    let received = receive_file(&mut reader, out_dir, manifest)?;
     let elapsed = started.elapsed().map(|d| d.as_secs_f64()).unwrap_or(0.0);
 
-    println!("received  name={} size={} bytes ({}) sha256={}",
-        received.name, received.size, human_size(received.size), received.sha256);
+    if !received.ok {
+        // Tell the sender to start again from zero; this attempt's bytes are gone.
+        send_receipt(
+            &mut writer,
+            &received.session,
+            received.size,
+            &received.sha256,
+            received.resumed_from,
+            false,
+        )?;
+        println!("          discarded; the sender will restart from zero");
+        return Ok(());
+    }
+
+    println!("received  name={} size={} bytes ({}) sha256={}{}",
+        received.name, received.size, human_size(received.size), received.sha256,
+        if received.resumed_from > 0 {
+            format!(" (resumed from {})", human_size(received.resumed_from))
+        } else {
+            String::new()
+        });
     println!("          written to {}", received.path.display());
     println!(
         "          {:.1}s waiting on the network, {:.1}s writing to disk",
@@ -398,24 +630,37 @@ fn handle_connection(stream: TcpStream, out_dir: &Path) -> Result<(), Box<dyn st
     }
 
     // Tell the sender what actually landed on disk, so it can compare.
-    send_receipt(&mut writer, &received.session, received.size, &received.sha256)?;
+    send_receipt(
+        &mut writer,
+        &received.session,
+        received.size,
+        &received.sha256,
+        received.resumed_from,
+        true,
+    )?;
 
     // Send one file back over the same connection, so both directions are proven.
     let return_name = "barid-return.bin";
     let data = filler(RETURN_FILE_BYTES, 0x5eed_1234_abcd_0001);
-    let return_sha = send_file(
+    let (return_sha, return_offset) = send_file(
         &mut writer,
+        &mut reader,
         &received.session,
         INDEX_RESPONDER_FILE,
         return_name,
         &data,
     )?;
     println!(
-        "sent      name={} size={} bytes ({}) sha256={}",
+        "sent      name={} size={} bytes ({}) sha256={}{}",
         return_name,
         data.len(),
         human_size(data.len() as u64),
-        return_sha
+        return_sha,
+        if return_offset > 0 {
+            format!(" (resumed from {})", human_size(return_offset))
+        } else {
+            String::new()
+        }
     );
 
     writer.flush()?;
@@ -605,35 +850,170 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_failed_transfer_leaves_no_file_behind() {
-        let dir = std::env::temp_dir().join(format!("barid-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+    fn deterministic(len: usize, seed: u64) -> Vec<u8> {
+        filler(len, seed)
+    }
 
-        let payload = b"half a file".to_vec();
-        let sha = hex(&Sha256::digest(&payload));
-        let manifest = serde_json::to_vec(&json!({
-            "name": "partial.bin",
-            "size": 1_000_000u64,
+    /// A manifest frame plus the data frames of `data`, starting at chunk `from`.
+    fn stream(name: &str, data: &[u8], offset: u64, from: usize, extra: bool) -> Vec<u8> {
+        let sha = hex(&Sha256::digest(data));
+        let mut manifest = json!({
+            "name": name,
+            "size": data.len(),
             "sha256": sha,
-        }))
-        .unwrap();
-
+        });
+        if offset > 0 || extra {
+            manifest["offset"] = json!(offset);
+        }
         let mut bytes = Vec::new();
-        write_frame(&mut bytes, &[0u8; 16], FILE_INDEX_MANIFEST, 0, &manifest).unwrap();
-        write_frame(&mut bytes, &[0u8; 16], INDEX_INITIATOR_FILE, 0, &payload).unwrap();
+        write_frame(
+            &mut bytes,
+            &[0u8; 16],
+            FILE_INDEX_MANIFEST,
+            0,
+            &serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+        for (index, chunk) in data.chunks(CHUNK_SIZE).enumerate() {
+            if index >= from {
+                write_frame(&mut bytes, &[0u8; 16], INDEX_INITIATOR_FILE, index as u32, chunk)
+                    .unwrap();
+            }
+        }
+        bytes
+    }
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("barid-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_failed_transfer_keeps_the_partial_for_the_next_attempt() {
+        let dir = scratch("partial-kept");
+        let data = deterministic(CHUNK_SIZE * 2, 0x1234);
+        let mut bytes = stream("partial.bin", &data, 0, 0, false);
+        // Cut the stream after the manifest and the first chunk.
+        let first_chunk_end = HEADER_LEN
+            + serde_json::to_vec(&json!({
+                "name": "partial.bin",
+                "size": data.len(),
+                "sha256": hex(&Sha256::digest(&data)),
+            }))
+            .unwrap()
+            .len()
+            + HEADER_LEN
+            + CHUNK_SIZE;
+        bytes.truncate(first_chunk_end);
 
         let mut reader = FailingReader {
             data: bytes,
             position: 0,
         };
-        let result = receive_file(&mut reader, &dir);
+        let manifest = read_frame(&mut reader).unwrap();
+        let result = receive_file(&mut reader, &dir, manifest);
         assert!(result.is_err(), "a truncated transfer must not succeed");
         assert!(
             !dir.join("partial.bin").exists(),
-            "a failed transfer must not leave a partial file behind"
+            "a failed transfer must not leave a finished-looking file behind"
+        );
+
+        let identity = identity_for(Some(&hex(&Sha256::digest(&data))), "partial.bin", data.len() as u64);
+        assert_eq!(
+            partial_offset(&dir, &identity),
+            CHUNK_SIZE as u64,
+            "the bytes that did arrive must be kept for the next attempt"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_second_attempt_resumes_from_the_partial_and_verifies_the_whole_file() {
+        let dir = scratch("resume");
+        let data = deterministic(CHUNK_SIZE * 3 + 4096, 0x5eed);
+        let sha = hex(&Sha256::digest(&data));
+
+        // First attempt: manifest and one chunk, then the link dies.
+        let mut bytes = stream("resume.bin", &data, 0, 0, false);
+        let manifest_len = HEADER_LEN
+            + serde_json::to_vec(&json!({
+                "name": "resume.bin",
+                "size": data.len(),
+                "sha256": sha,
+            }))
+            .unwrap()
+            .len();
+        bytes.truncate(manifest_len + HEADER_LEN + CHUNK_SIZE);
+        let mut first = FailingReader { data: bytes, position: 0 };
+        let manifest = read_frame(&mut first).unwrap();
+        assert!(receive_file(&mut first, &dir, manifest).is_err());
+
+        // Second attempt: the sender resumes at the offset it was told.
+        let identity = identity_for(Some(&sha), "resume.bin", data.len() as u64);
+        let offset = partial_offset(&dir, &identity);
+        assert_eq!(offset, CHUNK_SIZE as u64);
+
+        let bytes = stream("resume.bin", &data, offset, (offset / CHUNK_SIZE as u64) as usize, true);
+        let mut second = &bytes[..];
+        let manifest = read_frame(&mut second).unwrap();
+        let received = receive_file(&mut second, &dir, manifest).unwrap();
+
+        assert!(received.ok);
+        assert_eq!(received.resumed_from, offset);
+        assert_eq!(received.sha256, sha, "the hash covers the whole file, prefix included");
+        let written = fs::read(dir.join("resume.bin")).unwrap();
+        assert_eq!(written.len(), data.len());
+        assert_eq!(hex(&Sha256::digest(&written)), sha);
+        assert!(
+            !partial_paths(&dir, &identity).0.exists(),
+            "the partial is renamed to the final name on success"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_resumed_file_that_fails_the_hash_is_discarded() {
+        let dir = scratch("resume-bad");
+        let data = deterministic(CHUNK_SIZE * 2, 0xbeef);
+        let sha = hex(&Sha256::digest(&data));
+        let identity = identity_for(Some(&sha), "bad.bin", data.len() as u64);
+        let (part, meta) = partial_paths(&dir, &identity);
+        fs::create_dir_all(part.parent().unwrap()).unwrap();
+        // A prefix that is not the real content: the resume must catch it.
+        fs::write(&part, vec![0u8; CHUNK_SIZE]).unwrap();
+        write_partial_meta(&dir, &identity, "bad.bin", data.len() as u64, &sha, CHUNK_SIZE as u64)
+            .unwrap();
+        assert!(meta.exists());
+
+        let bytes = stream("bad.bin", &data, CHUNK_SIZE as u64, 1, true);
+        let mut reader = &bytes[..];
+        let manifest = read_frame(&mut reader).unwrap();
+        let received = receive_file(&mut reader, &dir, manifest).unwrap();
+
+        assert!(!received.ok, "a resumed file with the wrong prefix must not be accepted");
+        assert!(!dir.join("bad.bin").exists());
+        assert!(!part.exists(), "the bad partial is thrown away");
+        assert!(!meta.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn identity_survives_a_rename_and_falls_back_to_the_name() {
+        let sha = "f38918c291288e8c6dacd59793613bca78fe98eb26b7e1836b2b5df7285f74b0";
+        assert_eq!(
+            identity_for(Some(sha), "before.bin", 100),
+            identity_for(Some(sha), "after.bin", 100)
+        );
+        assert_ne!(
+            identity_for(None, "before.bin", 100),
+            identity_for(None, "after.bin", 100)
+        );
+        assert_ne!(
+            identity_for(Some(sha), "same.bin", 100),
+            identity_for(Some(sha), "same.bin", 101)
+        );
     }
 
     #[test]

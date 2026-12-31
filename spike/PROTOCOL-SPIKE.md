@@ -68,8 +68,9 @@ The header is exactly 60 bytes: `16 + 4 + 4 + 4 + 32`. The document states that 
 
 | `file_index` | Kind | `chunk_index` | Payload |
 | --- | --- | --- | --- |
-| `0xFFFFFFFF` | Manifest | the file it describes (`0` or `1`) | UTF-8 JSON `{"name":…,"size":…,"sha256":…,"socket":{…}}` |
-| `0xFFFFFFFE` | Receipt | `0` | UTF-8 JSON `{"ok":true,"size":…,"sha256":…}` |
+| `0xFFFFFFFF` | Manifest | the file it describes (`0` or `1`) | UTF-8 JSON `{"name":…,"size":…,"sha256":…,"offset":…,"socket":{…}}` |
+| `0xFFFFFFFE` | Receipt | `0` | UTF-8 JSON `{"ok":…,"size":…,"sha256":…,"resumed_from":…,"restart":…}` |
+| `0xFFFFFFFD` | Resume | `0` | UTF-8 JSON, both directions: the sender asks `{"sha256":…,"size":…,"name":…}`, the receiver answers `{"identity":…,"offset":…,"size":…,"name":…}` |
 | `0` | Data of the initiator's file | `0, 1, 2, …` | file bytes |
 | `1` | Data of the responder's file | `0, 1, 2, …` | file bytes |
 
@@ -89,6 +90,23 @@ Rules:
 The initiator picks 16 bytes at random. Every frame in both directions carries it, and the responder echoes it rather than choosing its own, so one connection is one session in both directions. The receiver does not currently reject a frame whose session id differs from the manifest's; the real protocol must.
 
 ## Golden vectors, and the cross-implementation test
+
+## Resuming an interrupted transfer
+
+A transfer that dies at 60 percent must continue from 60 percent on the next attempt, including after either side restarts. Nothing about the framing changes to do this: the sender asks one question first.
+
+1. Before it sends anything, the sender writes a resume frame (file index `0xFFFFFFFD`) carrying the identity it is about to send: content SHA-256, size, name. A sender that never asks still works, which is how a peer from before this build is handled.
+2. The receiver answers on the same connection with the byte offset it can resume from. That offset is always a whole number of chunks, because a chunk is the unit both sides write.
+3. The sender then sends its manifest with an `offset` field and starts its data frames at chunk `offset / 512 KiB`. Chunk indices stay absolute, so the receiver's ordering check still catches a missing or repeated chunk.
+4. The receiver's own partial store is the authority on how much it holds. If the manifest's `offset` disagrees with it, the receiver refuses the transfer rather than guessing, and the sender's next attempt asks again.
+
+The identity is the content hash plus the size, so a renamed file is still the same file. When the sender does not know its hash yet, the identity falls back to the name plus the size; the phone always knows its hash before it sends, because it computes it while it reads the file.
+
+Unfinished transfers live in a known place on each side: `<receive directory>/.barid-partial/` on Windows, the app's `filesDir/.barid-partial/` on the phone. Each is two files, `<identity>.part` holding the bytes and `<identity>.json` recording how many of them are real. A crash between the two is safe: the receiver trusts whichever number is smaller, so it can never claim bytes that are not on disk. On success the partial is renamed to the final name and its metadata is deleted. On a drop it is kept, and the next attempt finds it.
+
+The hash is computed over the whole file on disk at the end of the attempt, prefix included, not over the chunks that happened to arrive. A resumed file that does not match is deleted and the receiver answers `ok: false, restart: true`; the sender then starts again from zero, once. In the reply direction the phone sends no receipt, so a reply file that fails the hash is discarded and the next attempt begins at zero.
+
+There is no fixed deadline anywhere. The Windows side sets no read timeout at all, and the phone's read timeout is per read rather than per transfer, so any byte that arrives resets it: a link that keeps moving is never cut, and a link that has stopped is noticed within ten minutes. At 9 Mbps a 100 MiB file takes about 96 seconds, which is well inside that.
 
 `spike/wire/golden-vectors.json` holds a small set of fixed frames in hex: a data chunk, a manifest, a receipt, an empty payload, and a corrupt case. Both test suites read that one file. The Rust tests (`cargo test` in `spike/windows`) assert that the encoder produces exactly those bytes and that the decoder returns exactly those fields. The Kotlin tests (`gradle test` in `spike/android`) assert the same through the code the phone runs, on the JVM, with no device.
 

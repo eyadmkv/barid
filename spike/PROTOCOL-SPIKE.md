@@ -68,7 +68,7 @@ The header is exactly 60 bytes: `16 + 4 + 4 + 4 + 32`. The document states that 
 
 | `file_index` | Kind | `chunk_index` | Payload |
 | --- | --- | --- | --- |
-| `0xFFFFFFFF` | Manifest | the file it describes (`0` or `1`) | UTF-8 JSON `{"name":…,"size":…,"sha256":…}` |
+| `0xFFFFFFFF` | Manifest | the file it describes (`0` or `1`) | UTF-8 JSON `{"name":…,"size":…,"sha256":…,"socket":{…}}` |
 | `0xFFFFFFFE` | Receipt | `0` | UTF-8 JSON `{"ok":true,"size":…,"sha256":…}` |
 | `0` | Data of the initiator's file | `0, 1, 2, …` | file bytes |
 | `1` | Data of the responder's file | `0, 1, 2, …` | file bytes |
@@ -76,6 +76,7 @@ The header is exactly 60 bytes: `16 + 4 + 4 + 4 + 32`. The document states that 
 Rules:
 
 - A file starts with its manifest frame. `size` is the whole file in bytes and `sha256` is the whole file's SHA-256 in lowercase hex.
+- A manifest may also carry an optional `socket` object with the sender's own numbers, `{"send_buffer":…,"receive_buffer":…,"nodelay":…}`: the buffer sizes the operating system granted it and whether Nagle is off. The spike build from versionCode 4 sends it so that one screen shows both ends of the link. It is measurement metadata and not part of the transport: a receiver that ignores it, and a sender that omits it, both work, which is what the interop test covers.
 - Data frames follow, `chunk_index` starting at 0 and increasing by one, 512 KiB each except the last, which may be shorter and must not be empty.
 - The receiver knows the file ended because it has written `size` bytes; there is no end-of-file frame. A file of zero bytes is not supported by the spike.
 - The receiver verifies each chunk's hash before writing it and verifies the whole file's hash before reporting success. A mismatch is a hard error that closes the connection.

@@ -233,8 +233,15 @@ class MainActivity : Activity() {
                 val input = BufferedInputStream(socket.getInputStream(), Wire.CHUNK_SIZE)
                 val session = ByteArray(16).also { SecureRandom().nextBytes(it) }
 
+                // The granted numbers travel to the laptop inside the manifest, so one
+                // screen shows both ends and nobody has to read logcat to see this side.
+                val socketFacts = JSONObject()
+                    .put("send_buffer", socket.sendBufferSize)
+                    .put("receive_buffer", socket.receiveBufferSize)
+                    .put("nodelay", socket.tcpNoDelay)
+
                 phase = "sending the manifest"
-                val sendTiming = sendFile(out, session, Wire.INDEX_INITIATOR_FILE, source.name, source, sourceSha) { done, total, started ->
+                val sendTiming = sendFile(out, session, Wire.INDEX_INITIATOR_FILE, source.name, source, sourceSha, socketFacts) { done, total, started ->
                     progress(host, port, "sending", done, total, started)
                 }
 
@@ -324,6 +331,7 @@ class MainActivity : Activity() {
         name: String,
         source: File,
         sha: String,
+        socketFacts: JSONObject,
         onProgress: (Long, Long, Long) -> Unit,
     ): Pair<Long, Long> {
         val sendStarted = System.nanoTime()
@@ -332,6 +340,7 @@ class MainActivity : Activity() {
             .put("name", name)
             .put("size", source.length())
             .put("sha256", sha)
+            .put("socket", socketFacts)
             .toString()
             .toByteArray(Charsets.UTF_8)
         Wire.writeFrame(out, session, Wire.FILE_INDEX_MANIFEST, fileIndex, manifest)

@@ -174,6 +174,26 @@ fn receive_file(r: &mut impl Read, out_dir: &Path) -> io::Result<Received> {
         .to_ascii_lowercase();
 
     println!("manifest  name={name} size={size} bytes sha256={expected_sha}");
+    // The sender's own socket facts, carried in its manifest so one screen shows
+    // both ends of the link. Absent when an older build sends the file.
+    if let Some(peer) = manifest_json.get("socket") {
+        let num = |key: &str| {
+            peer[key]
+                .as_u64()
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "?".to_string())
+        };
+        let nodelay = match peer["nodelay"].as_bool() {
+            Some(true) => "on",
+            Some(false) => "off",
+            None => "?",
+        };
+        println!(
+            "          peer socket: send buffer {} bytes, receive buffer {} bytes, nodelay {nodelay}",
+            num("send_buffer"),
+            num("receive_buffer")
+        );
+    }
 
     fs::create_dir_all(out_dir)?;
     let path = out_dir.join(&name);
